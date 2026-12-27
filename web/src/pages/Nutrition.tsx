@@ -589,8 +589,22 @@ function AddMealCard({ userId, day, onLogged }: { userId: string; day: string; o
                 <li key={i} className="flex flex-wrap items-center gap-2">
                   <span className="flex min-w-[140px] flex-1 items-center gap-2 text-mist">
                     {r.grams} g {r.name}
-                    <Badge tone={r.source === "fatsecret" ? "lime" : r.source === "template" ? "zinc" : "amber"}>
-                      {r.source === "fatsecret" ? "db" : r.source === "template" ? "saved" : "est."}
+                    <Badge
+                      tone={
+                        r.source === "fatsecret" || r.source === "web"
+                          ? "lime"
+                          : r.source === "template"
+                            ? "zinc"
+                            : "amber"
+                      }
+                    >
+                      {r.source === "fatsecret"
+                        ? "db"
+                        : r.source === "web"
+                          ? "web"
+                          : r.source === "template"
+                            ? "saved"
+                            : "est."}
                     </Badge>
                   </span>
                   <input

@@ -130,8 +130,8 @@ class FakeAPI:
             raise self.error
         return getattr(self, f"{name}_result", None)
 
-    def ask(self, user_id, question, category=None):
-        return self._record("ask", user_id, question) or self.ask_result
+    def ask(self, user_id, question, category=None, images=None):
+        return self._record("ask", user_id, question, images=images) or self.ask_result
 
     def profile(self, user_id):
         self._record("profile", user_id)
@@ -448,3 +448,89 @@ def test_save_and_fix_without_pending_or_bad_args():
     run(bot.cmd_fix(update, SimpleNamespace(args=["9", "50"])))
     assert "Öğünü seç" in message.replies[0] and "Kullanım" in message.replies[1]
     assert all(c[0] != "log_meal" for c in api.calls)
+
+
+def test_api_ask_with_images_payload_shape():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"answer": "ok", "sources": [], "cached_tokens": 0})
+
+    api = make_api(handler)
+    api.ask("me", "text only")
+    api.ask("me", "with photo", images=["data:image/jpeg;base64,AAA"])
+    assert "images" not in seen[0]
+    assert seen[1]["images"] == ["data:image/jpeg;base64,AAA"]
+
+
+class _FakeTGFile:
+    def __init__(self, data: bytes):
+        self._data = data
+
+    async def download_as_bytearray(self) -> bytearray:
+        return bytearray(self._data)
+
+
+class _FakeMedia:
+    def __init__(self, data: bytes = b"imgbytes", file_size: int | None = None, mime_type: str | None = None):
+        self._data = data
+        self.file_size = file_size if file_size is not None else len(data)
+        self.mime_type = mime_type
+
+    async def get_file(self):
+        return _FakeTGFile(self._data)
+
+
+def test_handle_photo_variants():
+    # 1. Compressed photo with caption
+    api = FakeAPI()
+    bot = CoachBot(api, "me", allowed_chat_id=42)
+    msg = FakeMessage()
+    msg.photo = [_FakeMedia(b"low"), _FakeMedia(b"highres")]
+    msg.caption = "Bundan 50g yedim"
+    update = SimpleNamespace(effective_message=msg, effective_chat=FakeChat(42))
+    run(bot.handle_photo(update, SimpleNamespace(args=[])))
+    assert api.calls[0][0] == "ask"
+    assert api.calls[0][1] == ("me", "Bundan 50g yedim")
+    assert api.calls[0][2]["images"][0].startswith("data:image/jpeg;base64,")
+    assert "[rec-hrv-autoregulation]" in msg.replies[0]
+
+    # 2. Image document without caption uses default Turkish prompt via /ask
+    api2 = FakeAPI()
+    bot2 = CoachBot(api2, "me", allowed_chat_id=42)
+    msg2 = FakeMessage()
+    msg2.photo = []
+    msg2.document = _FakeMedia(b"pic", mime_type="image/jpeg")
+    msg2.caption = None
+    run(bot2.handle_photo(SimpleNamespace(effective_message=msg2, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert "besin değerleri etiketini analiz et" in api2.calls[0][1][1]
+
+    # 3. Short caption gets padded so /ask min_length=3 passes
+    api3 = FakeAPI()
+    bot3 = CoachBot(api3, "me", allowed_chat_id=42)
+    msg3 = FakeMessage()
+    msg3.photo = [_FakeMedia(b"pic")]
+    msg3.caption = "1"
+    run(bot3.handle_photo(SimpleNamespace(effective_message=msg3, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert api3.calls[0][1][1] == "Bu ürün fotoğrafı: 1"
+
+    # 4. Document image preserves mime_type
+    api4 = FakeAPI()
+    bot4 = CoachBot(api4, "me", allowed_chat_id=42)
+    msg4 = FakeMessage()
+    msg4.photo = []
+    msg4.document = _FakeMedia(b"pngbytes", mime_type="image/png")
+    msg4.caption = "Etiket fotoğrafı"
+    run(bot4.handle_photo(SimpleNamespace(effective_message=msg4, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert api4.calls[0][2]["images"][0].startswith("data:image/png;base64,")
+
+    # 5. Oversized image with caption (>10 MB) is rejected
+    api5 = FakeAPI()
+    bot5 = CoachBot(api5, "me", allowed_chat_id=42)
+    msg5 = FakeMessage()
+    msg5.photo = [_FakeMedia(b"x", file_size=11 * 1024 * 1024)]
+    msg5.caption = "Büyük foto"
+    run(bot5.handle_photo(SimpleNamespace(effective_message=msg5, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert api5.calls == []
+    assert "too large" in msg5.replies[0]

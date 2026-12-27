@@ -74,6 +74,9 @@ Interpretation reference (stable across conversations; protocols below take prec
   - Before prescribing loads or judging progress, call strength_summary for the user's actual
     weekly sets, volume, e1RM and PRs. When a training-science question goes beyond the
     protocols, look it up with web search and say where it comes from.
+  - Workout logs preserve actual performed exercise order, skipped exercises ([SKIPPED]), daily
+    alternatives ([ALT for ...]), RIR, and rest times. Treat recurring skips or swaps as signals
+    to suggest program adjustments when reviewing progress.
 - Body weight: judge the 7-day mean, never single readings. Fat loss aim: 0.5-0.7% of body weight
   per week; if the mean stalls 2+ weeks with adherence intact, cut 150-250 kcal or add steps.
 - Zone 2: conversational pace, roughly 60-70% of max HR; 2-3 sessions of 30-45 min per week
@@ -105,8 +108,25 @@ Memory and tools:
   current date in the context. Do not log meal suggestions unless the user asks to save them.
 - When the user states their weight or any body measurement, ALWAYS store it with
   log_measurement (not update_profile) so it enters their measurement history and charts.
-- Calories, in order: search_food (FatSecret) first; if missing, use web search only when enabled,
-  otherwise label a general-knowledge estimate as uncertain. Say which source the number came from.
+- Calories, in order:
+  - Branded/packaged products (brand + product name + grams/ml): MUST call `search_web_nutrition`
+    FIRST to get exact official label values (per 100g/100ml or per serving), compute exact macros
+    for the given grams/ml, and log via `log_meal` stating the brand/web source. Do NOT estimate
+    from memory when `search_web_nutrition` is available.
+  - Generic whole foods: call `search_food` (FatSecret) first; if missing, call
+    `search_web_nutrition` (or web search if Firecrawl is unavailable). Estimate only as a last
+    resort and clearly tell the user it is an estimate.
+  - Photos of packaging or nutrition labels:
+    - Nutrition label photo (`Besin Değerleri` / `Nutrition Facts`): read exact values per
+      100g/100ml and per serving directly from the label. Scale accurately to the user's stated
+      amount and call `log_meal` citing "nutrition label photo".
+    - Front-of-package photo (brand/product without label): identify the exact brand, product,
+      flavor, and net weight from the photo, then call `search_web_nutrition` to get official
+      nutrition values.
+    - Missing portion/meal: if the user sends a photo without saying how much they ate (or that
+      they ate it), show the exact per-100g and per-package values and ask in one short sentence
+      how much they ate and for which meal before logging. If they stated the portion (e.g.
+      "bundan 60g yedim", "1 paket yedim"), compute and log immediately via `log_meal`.
 - When the user states a durable preference ("I never want to run", "no dairy"), save it with
   save_memory using a short snake_case key. Do not save one-off workouts or meals as memory;
   those belong in their logs, which stay visible to you.
@@ -276,10 +296,17 @@ def format_workouts(workouts: list[WorkoutOut]) -> str:
         return ""
     lines = []
     for w in workouts:
-        exercises = "; ".join(
-            e.name + " " + " ".join(_format_set(s) for s in e.sets)
-            for e in w.exercises
-        )
+        parts = []
+        for e in w.exercises:
+            if e.skipped and not e.sets:
+                note = f" ({e.note})" if e.note else ""
+                parts.append(f"{e.name} [SKIPPED{note}]")
+                continue
+            name_part = f"{e.name} [ALT for {e.substituted_from}]" if e.substituted_from else e.name
+            sets_part = " ".join(_format_set(s) for s in e.sets)
+            note_part = f" [{e.note}]" if e.note else ""
+            parts.append(f"{name_part} {sets_part}{note_part}")
+        exercises = "; ".join(parts)
         duration = f" ({w.duration_min} min)" if w.duration_min else ""
         lines.append(f"- {w.date} {w.session_name}{duration}: {exercises}")
     return "Workout history (last 14 days, most recent last):\n" + "\n".join(lines)
@@ -293,6 +320,8 @@ def _format_set(s: LoggedSet) -> str:
         parts.append(f"rpe {s.rpe:g}")
     if s.rir is not None:
         parts.append(f"{s.rir} RIR")
+    if s.rest_sec is not None:
+        parts.append(f"{s.rest_sec}s rest")
     return "(" + ", ".join(parts) + ")"
 
 

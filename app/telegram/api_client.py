@@ -43,10 +43,18 @@ class CoachAPI:
             raise CoachAPIError(response.status_code, str(detail) or response.text[:200])
         return response.json()
 
-    def ask(self, user_id: str, question: str, category: str | None = None) -> dict:
+    def ask(
+        self,
+        user_id: str,
+        question: str,
+        category: str | None = None,
+        images: list[str] | None = None,
+    ) -> dict:
         body: dict[str, Any] = {"user_id": user_id, "question": question, "channel": "telegram"}
         if category:
             body["category"] = category
+        if images:
+            body["images"] = images
         return self._request("POST", "/ask", json=body)
 
     def profile(self, user_id: str) -> dict:

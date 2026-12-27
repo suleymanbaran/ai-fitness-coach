@@ -8,7 +8,7 @@ no Optional/default values, so model_json_schema() converts cleanly to OpenAI st
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ProgramKind = Literal["training", "nutrition"]
 
@@ -137,11 +137,21 @@ class LoggedSet(BaseModel):
     weight_kg: float | None = Field(None, ge=0, le=1000)
     rpe: float | None = Field(None, ge=1, le=10)
     rir: int | None = Field(None, ge=0, le=10, description="reps in reserve; RPE = 10 - RIR")
+    rest_sec: int | None = Field(None, ge=0, le=3600, description="actual rest before next set in seconds")
 
 
 class LoggedExercise(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    sets: list[LoggedSet] = Field(..., min_length=1)
+    sets: list[LoggedSet] = Field(default_factory=list)
+    skipped: bool = False
+    substituted_from: str | None = Field(None, max_length=120)
+    note: str | None = Field(None, max_length=300)
+
+    @model_validator(mode="after")
+    def sets_required_unless_skipped(self) -> "LoggedExercise":
+        if not self.skipped and len(self.sets) == 0:
+            raise ValueError("Provide at least one set unless the exercise is skipped")
+        return self
 
 
 class WorkoutIn(BaseModel):
@@ -175,6 +185,10 @@ class ReviewOut(BaseModel):
 class TodaySessionOut(BaseModel):
     program_id: int | None
     text: str
+    session_name: str | None = None
+    day_type: str | None = None
+    cardio: str | None = None
+    exercises: list[dict] = Field(default_factory=list)
 
 
 class ExerciseSetOut(BaseModel):
@@ -182,6 +196,7 @@ class ExerciseSetOut(BaseModel):
     weight_kg: float | None = None
     rpe: float | None = None
     rir: int | None = Field(None, ge=0, le=10, description="reps in reserve; RPE = 10 - RIR")
+    rest_sec: int | None = Field(None, ge=0, le=3600)
 
 
 class ExerciseHistoryRow(BaseModel):
@@ -195,6 +210,9 @@ class ExerciseHistoryRow(BaseModel):
     total_reps: int = 0
     volume_kg: float = 0.0
     est_1rm_kg: float | None = Field(None, description="Epley estimate from the session's best set: w x (1 + reps/30)")
+    avg_rir: float | None = None
+    substituted_from: str | None = None
+    note: str | None = None
 
 
 class StrengthWeek(BaseModel):
@@ -203,6 +221,7 @@ class StrengthWeek(BaseModel):
     total_reps: int = 0
     volume_kg: float = 0.0
     top_e1rm_kg: float | None = None
+    avg_rir: float | None = None
 
 
 class StrengthOut(BaseModel):

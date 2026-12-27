@@ -1,7 +1,8 @@
 from datetime import date, datetime
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.data_access.protocols import Category
 
@@ -10,6 +11,8 @@ MemoryKind = Literal["preference", "fact", "constraint"]
 Meal = Literal["breakfast", "lunch", "dinner", "snack"]
 USER_ID_PATTERN = r"^[a-z0-9_-]{1,64}$"
 MEMORY_KEY_PATTERN = r"^[a-z0-9_]{1,80}$"
+_IMAGE_DATA_URL_RE = re.compile(r"^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$")
+_MAX_IMAGE_DATA_URL_CHARS = 14_000_000
 
 
 class AskRequest(BaseModel):
@@ -22,6 +25,23 @@ class AskRequest(BaseModel):
     )
     category: Category | None = Field(None, description="Restrict retrieval to one protocol category")
     channel: Literal["web", "telegram"] = Field("web", description="Where the question was asked; stored with the turn")
+    images: list[str] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Optional base64 image data URLs for vision analysis",
+    )
+
+    @field_validator("images")
+    @classmethod
+    def validate_images(cls, value: list[str]) -> list[str]:
+        for item in value:
+            if len(item) > _MAX_IMAGE_DATA_URL_CHARS:
+                raise ValueError("Image exceeds maximum allowed size (~10 MB)")
+            if not _IMAGE_DATA_URL_RE.match(item):
+                raise ValueError(
+                    "Images must be base64 data URLs (data:image/jpeg|png|webp|gif;base64,...)"
+                )
+        return value
 
 
 class UserSummary(BaseModel):
@@ -134,7 +154,7 @@ class ResolvedItemOut(BaseModel):
     carbs_g: float
     fat_g: float
     fiber_g: float | None
-    source: str  # "fatsecret" | "estimate"
+    source: str  # "fatsecret" | "web" | "estimate"
 
 
 class MealComputeOut(BaseModel):

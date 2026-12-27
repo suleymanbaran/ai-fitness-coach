@@ -299,10 +299,16 @@ def todays_session(
 ) -> TodaySessionOut:
     authorize(user_id, current)
     _require_user(db, user_id)
+    today = date.today()
     program = service.get_active_program(db, user_id, "training")
+    data = service.today_session_data(program, today) if program else None
     return TodaySessionOut(
         program_id=program.id if program else None,
-        text=service.session_text(db, user_id, date.today()),
+        text=service.session_text(db, user_id, today),
+        session_name=data.get("name") if data else None,
+        day_type=data.get("day_type") if data else None,
+        cardio=data.get("cardio") if data else None,
+        exercises=data.get("exercises", []) if data else [],
     )
 
 

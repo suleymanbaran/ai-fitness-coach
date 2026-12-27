@@ -50,7 +50,7 @@ def test_prompt_splits_stable_prefix_from_volatile_context(fakes):
     function_tools = {t["name"] for t in call.kwargs["tools"] if t["type"] == "function"}
     assert function_tools == {
         "update_profile", "log_measurement", "save_memory", "forget_memory", "log_day",
-        "search_food", "get_food_nutrition", "log_meal", "list_meals", "delete_meal",
+        "search_food", "search_web_nutrition", "get_food_nutrition", "log_meal", "list_meals", "delete_meal",
         "save_meal_template", "use_meal_template", "get_workout_template",
         "get_today_session", "log_workout", "log_run", "exercise_history", "strength_summary",
         "adjust_session", "revise_program", "create_weekly_plan",
@@ -118,6 +118,27 @@ def test_users_list_and_detail(fakes):
     assert detail["name"] == "Ali"
     assert len(detail["days"]) == 7
     assert fakes.client.get("/users/nobody").status_code == 404
+
+
+def test_ask_accepts_base64_images_without_storing_raw_bytes(fakes):
+    data_url = "data:image/jpeg;base64,AAAA"
+    r = fakes.client.post(
+        "/ask",
+        json={"user_id": "u1", "question": "Bu etikette ne var?", "channel": "telegram", "images": [data_url]},
+    )
+    assert r.status_code == 200
+    assert fakes.coach.answer_call.kwargs["images"] == [data_url]
+
+    msgs = fakes.client.get("/users/u1/messages").json()
+    user_msg = [m for m in msgs if m["role"] == "user"][-1]
+    assert user_msg["content"] == "[Photo] Bu etikette ne var?"
+    assert "base64" not in user_msg["content"]
+
+    bad = fakes.client.post(
+        "/ask",
+        json={"user_id": "u1", "question": "Bu nedir?", "images": ["https://evil.com/x.jpg"]},
+    )
+    assert bad.status_code == 422
 
 
 def test_create_profile_and_log_days(fakes):

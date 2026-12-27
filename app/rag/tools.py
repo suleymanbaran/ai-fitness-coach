@@ -176,6 +176,33 @@ SEARCH_FOOD_TOOL = {
     },
 }
 
+SEARCH_WEB_NUTRITION_TOOL = {
+    "type": "function",
+    "name": "search_web_nutrition",
+    "description": (
+        "Search the live web via Firecrawl (scraping full product pages into markdown) to get exact "
+        "official nutrition facts per 100g/100ml or per serving for branded, packaged, or local foods. "
+        "MUST be called whenever the user specifies a brand/model/packaged product instead of estimating."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "specific search query including brand, product name and 'besin değerleri' or 'nutrition facts'",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "number of pages to search and scrape (1-5, default 3)",
+                "minimum": 1,
+                "maximum": 5,
+            },
+        },
+        "required": ["query"],
+        "additionalProperties": False,
+    },
+}
+
 # Built-in Responses API tool: runs inside OpenAI, needs no handler. The fallback for foods
 # FatSecret's US-only free database does not have ($10 per 1k searches).
 WEB_SEARCH_TOOL = {"type": "web_search"}
@@ -197,9 +224,10 @@ LOG_MEAL_TOOL = {
     "name": "log_meal",
     "description": (
         "Log something the user ate or explicitly wants to log for a future date. Always fill kcal "
-        "(from search_food/get_food_nutrition when "
-        "available, otherwise your best estimate — tell the user you estimated). If the food came "
-        "from FatSecret, pass food_id and serving_id so the entry is also written to their diary."
+        "from search_web_nutrition (for branded/packaged products) or search_food/get_food_nutrition "
+        "(for generic whole foods) when available. Do NOT estimate branded or packaged foods without "
+        "calling search_web_nutrition first. If the food came from FatSecret, pass food_id and "
+        "serving_id so the entry is also written to their diary."
     ),
     "parameters": {
         "type": "object",
@@ -247,6 +275,9 @@ LOG_WORKOUT_TOOL = {
                     "type": "object",
                     "properties": {
                         "name": {"type": "string"},
+                        "skipped": {"type": "boolean", "description": "true if the whole exercise was skipped today"},
+                        "substituted_from": {"type": "string", "description": "original planned exercise name when swapped for a daily alternative"},
+                        "note": {"type": "string", "description": "optional reason for skipping or swapping"},
                         "sets": {
                             "type": "array",
                             "items": {
@@ -256,6 +287,7 @@ LOG_WORKOUT_TOOL = {
                                     "weight_kg": {"type": "number"},
                                     "rpe": {"type": "number"},
                                     "rir": {"type": "integer", "description": "reps in reserve (RPE = 10 - RIR)"},
+                                    "rest_sec": {"type": "integer", "description": "rest before next set in seconds"},
                                 },
                                 "required": [],
                                 "additionalProperties": False,
@@ -643,6 +675,38 @@ def build_ask_tools(
             )
         return json.dumps([vars(h) for h in hits])
 
+    def search_web_nutrition(args: dict) -> str:
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return "error: empty query"
+        if integrations is None or integrations.firecrawl is None:
+            return (
+                "unavailable: Firecrawl is not configured (set FIRECRAWL_API_KEY). "
+                "Use web_search if available or estimate and inform the user."
+            )
+        try:
+            limit = max(1, min(int(args.get("limit") or 3), 5))
+        except (TypeError, ValueError):
+            limit = 3
+        try:
+            results = integrations.firecrawl.search(query, limit=limit, scrape=True)
+        except IntegrationError as exc:
+            return f"error: {exc}. Try web_search if available or tell the user the lookup failed."
+        if not results:
+            return f"no web results found for {query!r}. Try a broader query or web_search."
+        return json.dumps(
+            [
+                {
+                    "title": r.title,
+                    "url": r.url,
+                    "description": r.description,
+                    "excerpt": r.excerpt,
+                }
+                for r in results
+            ],
+            ensure_ascii=False,
+        )
+
     def get_food_nutrition(args: dict) -> str:
         try:
             client, token, secret = _fatsecret_public()
@@ -811,6 +875,7 @@ def build_ask_tools(
         lines += [
             f"- week of {w.week_start}: {w.sets} sets, volume {w.volume_kg:g} kg"
             + (f", top e1RM {w.top_e1rm_kg:g} kg" if w.top_e1rm_kg is not None else "")
+            + (f", avg RIR {w.avg_rir:g}" if w.avg_rir is not None else "")
             for w in s.weekly
         ]
         return "\n".join(lines)
@@ -944,10 +1009,19 @@ def build_ask_tools(
                 f"{s.reps if s.reps is not None else '?'}"
                 + (f"@{s.weight_kg:g}" if s.weight_kg is not None else "")
                 + (f" rpe{s.rpe:g}" if s.rpe is not None else "")
+                + (f" rir{s.rir}" if s.rir is not None else "")
                 for s in r.sets
             )
             best = f" | top {r.best_weight_kg:g} kg" if r.best_weight_kg is not None else ""
-            lines.append(f"- {r.date} {r.session_name} — {r.exercise}: {sets} | volume {r.volume_kg:g} kg{best}")
+            rir_summary = (
+                f" | avg RIR {r.avg_rir:g}"
+                if r.avg_rir is not None and any(s.rir is not None for s in r.sets)
+                else ""
+            )
+            alt_note = f" [alt for {r.substituted_from}]" if r.substituted_from else ""
+            lines.append(
+                f"- {r.date} {r.session_name} — {r.exercise}{alt_note}: {sets} | volume {r.volume_kg:g} kg{best}{rir_summary}"
+            )
         return "\n".join(lines)
 
     handlers = {
@@ -957,6 +1031,7 @@ def build_ask_tools(
         "forget_memory": forget_memory,
         "log_day": log_day,
         "search_food": search_food,
+        "search_web_nutrition": search_web_nutrition,
         "get_food_nutrition": get_food_nutrition,
         "log_meal": log_meal,
         "list_meals": list_meals,
@@ -975,7 +1050,7 @@ def build_ask_tools(
     }
     tools = [
         UPDATE_PROFILE_TOOL, LOG_MEASUREMENT_TOOL, SAVE_MEMORY_TOOL, FORGET_MEMORY_TOOL, LOG_DAY_TOOL,
-        SEARCH_FOOD_TOOL, GET_FOOD_NUTRITION_TOOL, LOG_MEAL_TOOL, LIST_MEALS_TOOL, DELETE_MEAL_TOOL,
+        SEARCH_FOOD_TOOL, SEARCH_WEB_NUTRITION_TOOL, GET_FOOD_NUTRITION_TOOL, LOG_MEAL_TOOL, LIST_MEALS_TOOL, DELETE_MEAL_TOOL,
         SAVE_MEAL_TEMPLATE_TOOL, USE_MEAL_TEMPLATE_TOOL, GET_WORKOUT_TEMPLATE_TOOL,
         GET_TODAY_SESSION_TOOL, LOG_WORKOUT_TOOL, LOG_RUN_TOOL, EXERCISE_HISTORY_TOOL,
         STRENGTH_SUMMARY_TOOL, ADJUST_SESSION_TOOL, REVISE_PROGRAM_TOOL, CREATE_WEEKLY_PLAN_TOOL,

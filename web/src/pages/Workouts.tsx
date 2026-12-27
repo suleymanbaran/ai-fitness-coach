@@ -1,29 +1,286 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BookmarkPlus, Dumbbell, Trash2, X } from "lucide-react";
-import { api, Workout, WorkoutTemplate } from "../api";
+import { BookmarkPlus, ChevronDown, ChevronUp, Dumbbell, Pencil, Play, Trash2, X } from "lucide-react";
+import { api, PlannedExercise, Workout, WorkoutTemplate } from "../api";
 import { useFetch, todayISO } from "../hooks";
-import { Badge, Button, Card, Empty, ErrorNote, Input, PageHeader, Select, Spinner, Textarea } from "../components/ui";
+import ActiveWorkout, { AutoStartIntent } from "../components/ActiveWorkout";
+import { Badge, Button, Card, CHART, Empty, ErrorNote, Input, PageHeader, Select, Spinner, Stat } from "../components/ui";
 
-const AXES = { stroke: "#6b7580", fontSize: 11, tickLine: false, axisLine: false } as const;
-const TOOLTIP = {
-  contentStyle: { background: "#161c24", border: "1px solid #2c3540", borderRadius: 12, fontSize: 12 },
-  labelStyle: { color: "#a7b1bd" },
-} as const;
+const WINDOWS = [
+  { days: 30, label: "30d" },
+  { days: 90, label: "90d" },
+  { days: 365, label: "1y" },
+] as const;
+
+function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-[11px] text-mist">
+      {items.map((item) => (
+        <span key={item.label} className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+          {item.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function RangeToggle({ value, onChange }: { value: number; onChange: (days: number) => void }) {
+  return (
+    <div className="inline-flex rounded-xl border border-white/[0.08] bg-night-3/80 p-0.5">
+      {WINDOWS.map((w) => (
+        <button
+          key={w.days}
+          type="button"
+          onClick={() => onChange(w.days)}
+          className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+            value === w.days ? "bg-lime/[0.16] text-lime" : "text-mist hover:text-cloud"
+          }`}
+        >
+          {w.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function workoutStats(workout: Workout) {
+  let volume = 0;
+  let setsCount = 0;
+  let skippedCount = 0;
+  let swappedCount = 0;
+  const rirs: number[] = [];
+  for (const ex of workout.exercises) {
+    if (ex.skipped && !ex.sets.length) {
+      skippedCount += 1;
+      continue;
+    }
+    if (ex.substituted_from) swappedCount += 1;
+    for (const s of ex.sets) {
+      setsCount += 1;
+      if (s.reps != null && s.weight_kg != null && s.reps > 0 && s.weight_kg > 0) {
+        volume += s.reps * s.weight_kg;
+      }
+      if (s.rir != null) rirs.push(s.rir);
+      else if (s.rpe != null) rirs.push(Math.round((10 - s.rpe) * 10) / 10);
+    }
+  }
+  const avgRir = rirs.length ? Math.round((rirs.reduce((a, b) => a + b, 0) / rirs.length) * 10) / 10 : null;
+  return { volume: Math.round(volume), setsCount, avgRir, skippedCount, swappedCount };
+}
+
+function isoWeekStart(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() - (day - 1));
+  return dt.toISOString().slice(0, 10);
+}
+
+function TrainingOverview({
+  workouts,
+  days,
+  onDaysChange,
+}: {
+  workouts: Workout[];
+  days: number;
+  onDaysChange: (d: number) => void;
+}) {
+  const computed = useMemo(() => {
+    let totalVolume = 0;
+    let totalDuration = 0;
+    let durationCount = 0;
+    let totalSwaps = 0;
+    let totalSkips = 0;
+    const allRirs: number[] = [];
+
+    const sessionRows = workouts.map((w) => {
+      const s = workoutStats(w);
+      totalVolume += s.volume;
+      totalSwaps += s.swappedCount;
+      totalSkips += s.skippedCount;
+      if (w.duration_min != null && w.duration_min > 0) {
+        totalDuration += w.duration_min;
+        durationCount += 1;
+      }
+      if (s.avgRir != null) allRirs.push(s.avgRir);
+      return {
+        label: w.date.slice(5),
+        session: w.session_name,
+        Volume: s.volume,
+        "Avg RIR": s.avgRir,
+      };
+    });
+
+    const weekMap = new Map<string, { week: string; Sets: number; Sessions: number; Volume: number }>();
+    for (const w of workouts) {
+      const wk = isoWeekStart(w.date);
+      const s = workoutStats(w);
+      const existing = weekMap.get(wk) ?? { week: wk.slice(5), Sets: 0, Sessions: 0, Volume: 0 };
+      existing.Sets += s.setsCount;
+      existing.Sessions += 1;
+      existing.Volume += s.volume;
+      weekMap.set(wk, existing);
+    }
+    const weeklyRows = Array.from(weekMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+
+    const weeksSpan = Math.max(1, days / 7);
+    const sessionsPerWeek = Math.round((workouts.length / weeksSpan) * 10) / 10;
+    const avgDuration = durationCount ? Math.round(totalDuration / durationCount) : null;
+    const avgRir = allRirs.length ? Math.round((allRirs.reduce((a, b) => a + b, 0) / allRirs.length) * 10) / 10 : null;
+    return { totalVolume, sessionsPerWeek, avgDuration, avgRir, totalSwaps, totalSkips, sessionRows, weeklyRows };
+  }, [workouts, days]);
+
+  const volDisplay =
+    computed.totalVolume >= 10000
+      ? { value: (computed.totalVolume / 1000).toFixed(1), unit: "t" }
+      : { value: computed.totalVolume.toLocaleString(), unit: "kg" };
+
+  return (
+    <Card
+      title={`Training overview · ${days} days`}
+      action={<RangeToggle value={days} onChange={onDaysChange} />}
+      className="mb-5"
+    >
+      {!workouts.length ? (
+        <Empty>No workouts logged in the last {days} days yet.</Empty>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat
+              label="Sessions"
+              value={String(workouts.length)}
+              delta={`${computed.sessionsPerWeek}/wk avg`}
+              deltaGood={null}
+            />
+            <Stat
+              label="Total volume"
+              value={volDisplay.value}
+              unit={volDisplay.unit}
+              delta={`${Math.round(computed.totalVolume / workouts.length).toLocaleString()} kg/session`}
+              deltaGood={null}
+            />
+            <Stat
+              label="Avg duration"
+              value={computed.avgDuration != null ? String(computed.avgDuration) : "—"}
+              unit={computed.avgDuration != null ? "min" : undefined}
+            />
+            <Stat
+              label="Avg RIR"
+              value={computed.avgRir != null ? String(computed.avgRir) : "—"}
+              delta={
+                computed.totalSwaps || computed.totalSkips
+                  ? `${computed.totalSwaps} swaps · ${computed.totalSkips} skips`
+                  : "100% as planned"
+              }
+              deltaGood={computed.totalSkips === 0 ? true : null}
+            />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-xl border border-white/[0.06] bg-night-3/40 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-mist">
+                  Session volume &amp; effort
+                </p>
+                <ChartLegend
+                  items={[
+                    { label: "Volume (kg)", color: CHART.colors.cyan },
+                    { label: "Avg RIR", color: CHART.colors.violet },
+                  ]}
+                />
+              </div>
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={computed.sessionRows}>
+                  <CartesianGrid {...CHART.grid} />
+                  <XAxis dataKey="label" {...CHART.axes} />
+                  <YAxis yAxisId="v" {...CHART.axes} width={48} />
+                  <YAxis yAxisId="r" orientation="right" domain={[0, 5]} {...CHART.axes} width={28} />
+                  <Tooltip {...CHART.tooltip} />
+                  <Line
+                    yAxisId="v"
+                    type="monotone"
+                    dataKey="Volume"
+                    stroke={CHART.colors.cyan}
+                    strokeWidth={2.25}
+                    dot={{ r: 3, fill: CHART.colors.cyan, strokeWidth: 0 }}
+                    unit=" kg"
+                  />
+                  <Line
+                    yAxisId="r"
+                    type="monotone"
+                    dataKey="Avg RIR"
+                    stroke={CHART.colors.violet}
+                    strokeWidth={1.75}
+                    connectNulls
+                    dot={{ r: 3, fill: CHART.colors.violet, strokeWidth: 0 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.06] bg-night-3/40 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-mist">
+                  Weekly sessions &amp; working sets
+                </p>
+                <ChartLegend
+                  items={[
+                    { label: "Working sets", color: CHART.colors.lime },
+                    { label: "Sessions", color: CHART.colors.amber },
+                  ]}
+                />
+              </div>
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={computed.weeklyRows} barGap={6}>
+                  <CartesianGrid {...CHART.grid} />
+                  <XAxis dataKey="week" {...CHART.axes} />
+                  <YAxis yAxisId="s" {...CHART.axes} width={36} />
+                  <YAxis yAxisId="n" orientation="right" allowDecimals={false} {...CHART.axes} width={28} />
+                  <Tooltip {...CHART.tooltip} />
+                  <Bar yAxisId="s" dataKey="Sets" fill={CHART.colors.lime} maxBarSize={22} radius={[6, 6, 0, 0]} />
+                  <Bar yAxisId="n" dataKey="Sessions" fill={CHART.colors.amber} maxBarSize={22} radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function Progression({ userId }: { userId: string }) {
-  const names = useFetch(() => api.exerciseNames(userId, 90), [userId]);
+  const [days, setDays] = useState(90);
+  const names = useFetch(() => api.exerciseNames(userId, days), [userId, days]);
   const [selected, setSelected] = useState("");
   const exercise = selected || (names.data?.[0] ?? "");
-  const history = useFetch(() => (exercise ? api.exerciseHistory(userId, exercise, 90) : Promise.resolve([])), [userId, exercise]);
+  const weeks = Math.max(4, Math.min(52, Math.round(days / 7)));
+  const history = useFetch(
+    () => (exercise ? api.exerciseHistory(userId, exercise, days) : Promise.resolve([])),
+    [userId, exercise, days]
+  );
   const strength = useFetch(
-    () => (exercise ? api.strengthSummary(userId, exercise, 8) : Promise.resolve(null)),
-    [userId, exercise]
+    () => (exercise ? api.strengthSummary(userId, exercise, weeks) : Promise.resolve(null)),
+    [userId, exercise, weeks]
   );
 
   const rows = history.data ?? [];
-  const chartRows = rows.map((r) => ({ date: r.date.slice(5), "Top weight": r.best_weight_kg, "e1RM": r.est_1rm_kg }));
-  const weeklyRows = (strength.data?.weekly ?? []).map((w) => ({ week: w.week_start.slice(5), Volume: w.volume_kg, Sets: w.sets }));
+  const chartRows = rows.map((r) => ({
+    date: r.date.slice(5),
+    "Top weight": r.best_weight_kg,
+    e1RM: r.est_1rm_kg,
+    Volume: r.volume_kg,
+    "Avg RIR": r.avg_rir,
+  }));
+  const weeklyRows = (strength.data?.weekly ?? []).map((w) => ({
+    week: w.week_start.slice(5),
+    Volume: w.volume_kg,
+    Sets: w.sets,
+  }));
   const latest = rows[rows.length - 1];
   const previous = rows.length > 1 ? rows[rows.length - 2] : null;
   const progress =
@@ -31,75 +288,181 @@ function Progression({ userId }: { userId: string }) {
       ? latest.best_weight_kg - previous.best_weight_kg
       : null;
 
+  const avgRirOverall = useMemo(() => {
+    const vals = rows.map((r) => r.avg_rir).filter((v): v is number => v != null);
+    if (!vals.length) return null;
+    return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
+  }, [rows]);
+
   return (
     <Card
-      title="Strength progression (90 days)"
+      title={`Strength progression · ${days} days`}
       action={
-        names.data && names.data.length > 0 ? (
-          <Select value={exercise} onChange={(e) => setSelected(e.target.value)} className="w-auto! min-w-44">
-            {names.data.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        ) : undefined
+        <div className="flex flex-wrap items-center gap-2">
+          <RangeToggle value={days} onChange={setDays} />
+          {names.data && names.data.length > 0 && (
+            <Select value={exercise} onChange={(e) => setSelected(e.target.value)} className="w-auto! min-w-44 py-1.5!">
+              {names.data.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
       }
     >
       {!names.data || names.data.length === 0 ? (
-        <Empty>Log workouts to see per-exercise weight progression.</Empty>
+        <Empty>Log workouts to see per-exercise progression, volume, and effort trends.</Empty>
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <div className="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
             <span className="text-mist">
-              Top weight: <span className="font-semibold text-cloud">{latest?.best_weight_kg ?? "—"} kg</span>
+              Top weight:{" "}
+              <span className="font-mono font-semibold text-cloud">{latest?.best_weight_kg ?? "—"} kg</span>
               {progress != null && progress !== 0 && (
-                <span className={progress > 0 ? "ml-2 text-lime" : "ml-2 text-ember"}>
+                <span className={progress > 0 ? "ml-2 font-mono text-xs text-lime" : "ml-2 font-mono text-xs text-magenta"}>
                   {progress > 0 ? "+" : ""}
-                  {progress} kg vs previous
+                  {progress} kg vs prev
                 </span>
               )}
             </span>
             <span className="text-mist">
-              Est. 1RM: <span className="font-semibold text-cloud">{strength.data?.best_e1rm_kg ?? latest?.est_1rm_kg ?? "—"} kg</span>
+              Est. 1RM:{" "}
+              <span className="font-mono font-semibold text-cloud">
+                {strength.data?.best_e1rm_kg ?? latest?.est_1rm_kg ?? "—"} kg
+              </span>
             </span>
             {strength.data?.pr_weight_kg != null && (
               <span className="text-mist">
-                PR: <span className="font-semibold text-amber">{strength.data.pr_weight_kg} kg x {strength.data.pr_reps}</span>
-                <span className="text-ash"> ({strength.data.pr_date})</span>
+                PR:{" "}
+                <span className="font-mono font-semibold text-amber">
+                  {strength.data.pr_weight_kg} kg × {strength.data.pr_reps}
+                </span>
+                <span className="ml-1 text-xs text-ash">({strength.data.pr_date})</span>
               </span>
             )}
             <span className="text-mist">
-              Last volume: <span className="font-semibold text-cloud">{latest ? latest.volume_kg.toLocaleString() : "—"} kg</span>
+              Avg RIR:{" "}
+              <span className="font-mono font-semibold text-violet">
+                {latest?.avg_rir ?? avgRirOverall ?? "—"}
+              </span>
+            </span>
+            <span className="text-mist">
+              Last volume:{" "}
+              <span className="font-mono font-semibold text-cloud">
+                {latest ? latest.volume_kg.toLocaleString() : "—"} kg
+              </span>
             </span>
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div>
-              <p className="mb-1 text-xs font-medium text-mist">Top weight & est. 1RM per session</p>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-xl border border-white/[0.06] bg-night-3/40 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-mist">
+                  Top weight &amp; Est. 1RM
+                </p>
+                <ChartLegend
+                  items={[
+                    { label: "Top weight", color: CHART.colors.lime },
+                    { label: "Est. 1RM", color: CHART.colors.amber },
+                  ]}
+                />
+              </div>
               <ResponsiveContainer width="100%" height={200}>
                 <LineChart data={chartRows}>
-                  <CartesianGrid stroke="#2c3540" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="date" {...AXES} />
-                  <YAxis yAxisId="w" domain={["dataMin - 2.5", "dataMax + 2.5"]} {...AXES} width={40} />
-                  <YAxis yAxisId="e" orientation="right" domain={["dataMin - 2.5", "dataMax + 2.5"]} {...AXES} width={40} />
-                  <Tooltip {...TOOLTIP} />
-                  <Line yAxisId="w" dataKey="Top weight" stroke="#a3e635" strokeWidth={2} dot={{ r: 3 }} unit=" kg" />
-                  <Line yAxisId="e" dataKey="e1RM" stroke="#fbbf24" strokeWidth={1.5} dot={false} strokeDasharray="4 4" unit=" kg" />
+                  <CartesianGrid {...CHART.grid} />
+                  <XAxis dataKey="date" {...CHART.axes} />
+                  <YAxis yAxisId="w" domain={["dataMin - 2.5", "dataMax + 2.5"]} {...CHART.axes} width={40} />
+                  <YAxis yAxisId="e" orientation="right" domain={["dataMin - 2.5", "dataMax + 2.5"]} {...CHART.axes} width={40} />
+                  <Tooltip {...CHART.tooltip} />
+                  <Line
+                    yAxisId="w"
+                    type="monotone"
+                    dataKey="Top weight"
+                    stroke={CHART.colors.lime}
+                    strokeWidth={2.25}
+                    dot={{ r: 3, fill: CHART.colors.lime, strokeWidth: 0 }}
+                    activeDot={{ r: 5 }}
+                    unit=" kg"
+                  />
+                  <Line
+                    yAxisId="e"
+                    type="monotone"
+                    dataKey="e1RM"
+                    stroke={CHART.colors.amber}
+                    strokeWidth={1.75}
+                    dot={false}
+                    strokeDasharray="4 4"
+                    unit=" kg"
+                  />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-            <div>
-              <p className="mb-1 text-xs font-medium text-mist">Weekly volume & sets (last 8 weeks)</p>
+
+            <div className="rounded-xl border border-white/[0.06] bg-night-3/40 p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-mist">
+                  Session volume &amp; Avg RIR
+                </p>
+                <ChartLegend
+                  items={[
+                    { label: "Volume (kg)", color: CHART.colors.cyan },
+                    { label: "Avg RIR", color: CHART.colors.violet },
+                  ]}
+                />
+              </div>
+              <ResponsiveContainer width="100%" height={200}>
+                <LineChart data={chartRows}>
+                  <CartesianGrid {...CHART.grid} />
+                  <XAxis dataKey="date" {...CHART.axes} />
+                  <YAxis yAxisId="v" {...CHART.axes} width={48} />
+                  <YAxis yAxisId="r" orientation="right" domain={[0, 5]} {...CHART.axes} width={28} />
+                  <Tooltip {...CHART.tooltip} />
+                  <Line
+                    yAxisId="v"
+                    type="monotone"
+                    dataKey="Volume"
+                    stroke={CHART.colors.cyan}
+                    strokeWidth={2.25}
+                    dot={{ r: 3, fill: CHART.colors.cyan, strokeWidth: 0 }}
+                    unit=" kg"
+                  />
+                  <Line
+                    yAxisId="r"
+                    type="monotone"
+                    dataKey="Avg RIR"
+                    stroke={CHART.colors.violet}
+                    strokeWidth={1.75}
+                    connectNulls
+                    dot={{ r: 3, fill: CHART.colors.violet, strokeWidth: 0 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.06] bg-night-3/40 p-3.5 lg:col-span-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-mist">
+                  Weekly volume &amp; sets
+                </p>
+                <ChartLegend
+                  items={[
+                    { label: "Volume (kg)", color: CHART.colors.cyan },
+                    { label: "Sets", color: CHART.colors.lime },
+                  ]}
+                />
+              </div>
               {weeklyRows.length ? (
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={weeklyRows}>
-                    <CartesianGrid stroke="#2c3540" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="week" {...AXES} />
-                    <YAxis yAxisId="v" {...AXES} width={52} />
-                    <YAxis yAxisId="s" orientation="right" {...AXES} width={28} />
-                    <Tooltip {...TOOLTIP} cursor={{ fill: "rgba(163,230,53,0.05)" }} />
-                    <Bar yAxisId="v" dataKey="Volume" fill="#22d3ee" radius={[4, 4, 0, 0]} />
-                    <Bar yAxisId="s" dataKey="Sets" fill="#a3e635" radius={[4, 4, 0, 0]} />
+                <ResponsiveContainer width="100%" height={190}>
+                  <BarChart data={weeklyRows} barGap={6}>
+                    <CartesianGrid {...CHART.grid} />
+                    <XAxis dataKey="week" {...CHART.axes} />
+                    <YAxis yAxisId="v" {...CHART.axes} width={52} />
+                    <YAxis yAxisId="s" orientation="right" {...CHART.axes} width={28} />
+                    <Tooltip {...CHART.tooltip} />
+                    <Bar yAxisId="v" dataKey="Volume" fill={CHART.colors.cyan} maxBarSize={24} radius={[6, 6, 0, 0]} />
+                    <Bar yAxisId="s" dataKey="Sets" fill={CHART.colors.lime} maxBarSize={24} radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -107,33 +470,55 @@ function Progression({ userId }: { userId: string }) {
               )}
             </div>
           </div>
-          <div className="mt-3 overflow-x-auto">
+
+          <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-edge text-left text-xs font-medium text-mist">
-                  <th className="py-1.5 pr-3">Date</th>
-                  <th className="py-1.5 pr-3">Session</th>
-                  <th className="py-1.5 pr-3">Sets</th>
-                  <th className="py-1.5 pr-3 text-right">Top</th>
-                  <th className="py-1.5 pr-3 text-right">e1RM</th>
-                  <th className="py-1.5 text-right">Volume</th>
+                <tr className="border-b border-white/[0.07] text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-ash">
+                  <th className="py-2 pr-3">Date</th>
+                  <th className="py-2 pr-3">Session</th>
+                  <th className="py-2 pr-3">Sets</th>
+                  <th className="py-2 pr-3 text-right">Avg RIR</th>
+                  <th className="py-2 pr-3 text-right">Top</th>
+                  <th className="py-2 pr-3 text-right">e1RM</th>
+                  <th className="py-2 text-right">Volume</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-edge">
-                {[...rows].reverse().slice(0, 8).map((r, i) => (
-                  <tr key={`${r.date}-${i}`} className="text-cloud">
-                    <td className="py-1.5 pr-3">{r.date}</td>
-                    <td className="py-1.5 pr-3">{r.session_name}</td>
-                    <td className="py-1.5 pr-3 font-mono text-xs text-mist">
-                      {r.sets
-                        .map((s) => `${s.reps ?? "?"}${s.weight_kg != null ? `@${s.weight_kg}` : ""}${s.rir != null ? ` rir${s.rir}` : s.rpe != null ? ` rpe${s.rpe}` : ""}`)
-                        .join(" ")}
-                    </td>
-                    <td className="py-1.5 pr-3 text-right font-medium">{r.best_weight_kg ?? "—"}</td>
-                    <td className="py-1.5 pr-3 text-right text-yellow-300/90">{r.est_1rm_kg ?? "—"}</td>
-                    <td className="py-1.5 text-right">{r.volume_kg.toLocaleString()}</td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-white/[0.05]">
+                {[...rows]
+                  .reverse()
+                  .slice(0, 8)
+                  .map((r, i) => (
+                    <tr key={`${r.date}-${i}`} className="text-cloud transition-colors hover:bg-white/[0.02]">
+                      <td className="py-2 pr-3 font-mono text-xs text-mist">{r.date}</td>
+                      <td className="py-2 pr-3">
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span>{r.session_name}</span>
+                          {r.substituted_from && (
+                            <span
+                              title={`Alternative for ${r.substituted_from}${r.note ? `: ${r.note}` : ""}`}
+                            >
+                              <Badge tone="amber">ALT</Badge>
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 font-mono text-xs text-mist">
+                        {r.sets
+                          .map(
+                            (s) =>
+                              `${s.reps ?? "?"}${s.weight_kg != null ? `@${s.weight_kg}` : ""}${
+                                s.rir != null ? ` rir${s.rir}` : s.rpe != null ? ` rpe${s.rpe}` : ""
+                              }${s.rest_sec != null ? ` (${s.rest_sec}s)` : ""}`
+                          )
+                          .join("  ")}
+                      </td>
+                      <td className="py-2 pr-3 text-right font-mono text-xs text-violet">{r.avg_rir ?? "—"}</td>
+                      <td className="py-2 pr-3 text-right font-mono font-semibold">{r.best_weight_kg ?? "—"}</td>
+                      <td className="py-2 pr-3 text-right font-mono text-amber">{r.est_1rm_kg ?? "—"}</td>
+                      <td className="py-2 text-right font-mono">{r.volume_kg.toLocaleString()}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -143,36 +528,22 @@ function Progression({ userId }: { userId: string }) {
   );
 }
 
-function formatSets(sets: { reps?: number | null; weight_kg?: number | null; rpe?: number | null; rir?: number | null }[]): string {
+function formatSets(
+  sets: { reps?: number | null; weight_kg?: number | null; rpe?: number | null; rir?: number | null; rest_sec?: number | null }[]
+): string {
   return sets
     .map((s) => {
-      const parts = [s.reps != null ? `${s.reps} reps` : "? reps"];
-      if (s.weight_kg != null) parts.push(`@ ${s.weight_kg} kg`);
-      if (s.rpe != null) parts.push(`rpe ${s.rpe}`);
-      if (s.rir != null) parts.push(`${s.rir} RIR`);
-      return parts.join(", ");
+      const parts = [s.reps != null ? `${s.reps}` : "?"];
+      if (s.weight_kg != null) parts.push(`× ${s.weight_kg}kg`);
+      if (s.rir != null) parts.push(`RIR${s.rir}`);
+      else if (s.rpe != null) parts.push(`RPE${s.rpe}`);
+      if (s.rest_sec != null) parts.push(`${s.rest_sec}s`);
+      return parts.join(" ");
     })
     .join(" · ");
 }
 
-/** "Bench press: 4x6-8 @80 rpe7-8" -> template exercise (reps keep their range). */
-function parseTemplateLine(line: string) {
-  const idx = line.indexOf(":");
-  const name = (idx === -1 ? line : line.slice(0, idx)).trim();
-  const rest = idx === -1 ? "" : line.slice(idx + 1);
-  const m = rest.match(/(\d+)\s*[x×]\s*(\d+(?:\s*[-–]\s*\d+)?)/);
-  const w = rest.match(/@\s*(\d+(?:\.\d+)?)/);
-  const rpe = rest.match(/rpe\s*([\d.]+(?:\s*[-–]\s*[\d.]+)?)/i);
-  return {
-    name: name.slice(0, 120),
-    sets: m ? Number(m[1]) : 3,
-    reps: m ? m[2].replace(/\s/g, "") : "8",
-    weight_kg: w ? Number(w[1]) : null,
-    rpe_target: rpe ? rpe[1].replace(/\s/g, "") : "",
-  };
-}
-
-/* ---- structured workout logger ---- */
+/* ---- collapsible manual workout logger ---- */
 
 type SetDraft = { reps: string; weight_kg: string; rir: string };
 type ExerciseDraft = { name: string; sets: SetDraft[] };
@@ -180,16 +551,18 @@ type ExerciseDraft = { name: string; sets: SetDraft[] };
 const EMPTY_SET: SetDraft = { reps: "", weight_kg: "", rir: "" };
 const emptyExercise = (): ExerciseDraft => ({ name: "", sets: [{ ...EMPTY_SET }] });
 
-function LogWorkoutCard({
+function ManualLogCard({
   userId,
   names,
+  templates,
   onLogged,
 }: {
   userId: string;
   names: string[];
+  templates: WorkoutTemplate[];
   onLogged: () => void;
 }) {
-  const templates = useFetch(() => api.workoutTemplates(userId), [userId]);
+  const [open, setOpen] = useState(false);
   const [date, setDate] = useState(todayISO());
   const [sessionName, setSessionName] = useState("");
   const [duration, setDuration] = useState("");
@@ -213,11 +586,10 @@ function LogWorkoutCard({
       list.map((ex, ei) => {
         if (ei !== i) return ex;
         const last = ex.sets[ex.sets.length - 1] ?? EMPTY_SET;
-        return { ...ex, sets: [...ex.sets, { ...last }] }; // copy the previous set: progressive overload is one edit away
+        return { ...ex, sets: [...ex.sets, { ...last }] };
       })
     );
 
-  // Template → structured rows; weights come from the last logged session when available.
   const loadTemplate = async (t: WorkoutTemplate) => {
     const drafts = await Promise.all(
       t.exercises.map(async (e) => {
@@ -227,7 +599,7 @@ function LogWorkoutCard({
           const last = hist[hist.length - 1];
           if (last?.best_weight_kg != null) weight = last.best_weight_kg;
         } catch {
-          /* history lookup is best effort */
+          /* best effort */
         }
         const range = e.reps.match(/(\d+)\s*[-–]\s*(\d+)/);
         const reps = range ? range[2] : (e.reps.match(/\d+/)?.[0] ?? "");
@@ -283,6 +655,7 @@ function LogWorkoutCard({
       setDuration("");
       setNotes("");
       setExercises([emptyExercise()]);
+      setOpen(false);
       onLogged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -292,131 +665,238 @@ function LogWorkoutCard({
   };
 
   return (
-    <Card title="Log a workout">
-      {(templates.data?.length ?? 0) > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-mist">Start from template:</span>
-          {templates.data!.map((t) => (
-            <Button key={t.id} onClick={() => loadTemplate(t)}>
-              {t.name}
-            </Button>
-          ))}
-        </div>
-      )}
-      <datalist id="exercise-names">
-        {names.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-      <form onSubmit={submit} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-[150px_1fr_110px]">
-          <Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
-          <Input required placeholder="Session name (Push A)" value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
-          <Input type="number" min={0} max={600} placeholder="Minutes" value={duration} onChange={(e) => setDuration(e.target.value)} />
-        </div>
-
-        <div className="space-y-3">
-          {exercises.map((ex, i) => (
-            <div key={i} className="space-y-2 rounded-xl border border-edge bg-night-3 p-3">
-              <div className="flex items-center gap-2">
-                <Input
-                  list="exercise-names"
-                  placeholder="Exercise (Bench press)"
-                  value={ex.name}
-                  onChange={(e) => patchExercise(i, { name: e.target.value })}
-                  className="flex-1"
-                />
-                <button
-                  type="button"
-                  className="shrink-0 text-ash hover:text-ember disabled:opacity-30"
-                  disabled={exercises.length === 1}
-                  onClick={() => setExercises(exercises.filter((_, j) => j !== i))}
-                  title="Remove exercise"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="space-y-1.5">
-                {ex.sets.map((s, j) => (
-                  <div key={j} className="flex items-center gap-2">
-                    <span className="w-9 shrink-0 text-xs tabular-nums text-ash">Set {j + 1}</span>
-                    <Input
-                      type="number" min={0} max={200} placeholder="reps" title="Reps"
-                      value={s.reps} onChange={(e) => patchSet(i, j, { reps: e.target.value })}
-                      className="w-20!"
-                    />
-                    <span className="text-xs text-ash">×</span>
-                    <Input
-                      type="number" step="0.5" min={0} max={600} placeholder="kg" title="Weight in kg"
-                      value={s.weight_kg} onChange={(e) => patchSet(i, j, { weight_kg: e.target.value })}
-                      className="w-24!"
-                    />
-                    <Input
-                      type="number" min={0} max={10} placeholder="RIR" title="Reps in reserve (optional): 2 = could have done 2 more"
-                      value={s.rir} onChange={(e) => patchSet(i, j, { rir: e.target.value })}
-                      className="w-16!"
-                    />
-                    <button
-                      type="button"
-                      className="text-ash hover:text-ember disabled:opacity-30"
-                      disabled={ex.sets.length === 1}
-                      onClick={() => patchExercise(i, { sets: ex.sets.filter((_, k) => k !== j) })}
-                      title="Remove set"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <Button type="button" variant="ghost" onClick={() => addSet(i)} className="px-2 py-1 text-xs">
-                + Add set (copies previous)
-              </Button>
+    <Card
+      title="Log past workout manually"
+      action={
+        <Button type="button" variant="ghost" className="px-2.5 py-1 text-xs" onClick={() => setOpen((o) => !o)}>
+          {open ? (
+            <>
+              Hide <ChevronUp className="ml-1 inline h-3.5 w-3.5" />
+            </>
+          ) : (
+            <>
+              Expand <ChevronDown className="ml-1 inline h-3.5 w-3.5" />
+            </>
+          )}
+        </Button>
+      }
+    >
+      {!open ? (
+        <p className="text-xs text-ash">
+          Need to backfill a session you didn&apos;t track live? Expand to enter sets manually.
+        </p>
+      ) : (
+        <form onSubmit={submit} className="space-y-3">
+          {templates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-mist">Prefill:</span>
+              {templates.map((t) => (
+                <Button key={t.id} type="button" className="px-2.5 py-1 text-xs" onClick={() => void loadTemplate(t)}>
+                  {t.name}
+                </Button>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+          <datalist id="exercise-names">
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <div className="grid gap-3 sm:grid-cols-[150px_1fr_110px]">
+            <Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
+            <Input
+              required
+              placeholder="Session name (Push A)"
+              value={sessionName}
+              onChange={(e) => setSessionName(e.target.value)}
+            />
+            <Input
+              type="number"
+              min={0}
+              max={600}
+              placeholder="Minutes"
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+            />
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="secondary" onClick={() => setExercises([...exercises, emptyExercise()])}>
-            + Add exercise
-          </Button>
-          <span className="text-xs text-ash">RIR = reps in reserve (optional)</span>
-          <Button type="submit" variant="primary" disabled={busy} className="ml-auto">
-            {busy ? "Saving..." : "Save workout"}
-          </Button>
-        </div>
-        <Input placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        {error && <p className="text-sm text-ember">{error}</p>}
-      </form>
+          <div className="space-y-3">
+            {exercises.map((ex, i) => (
+              <div key={i} className="space-y-2 rounded-xl border border-white/[0.07] bg-night-3/70 p-3">
+                <div className="flex items-center gap-2">
+                  <Input
+                    list="exercise-names"
+                    placeholder="Exercise (Bench press)"
+                    value={ex.name}
+                    onChange={(e) => patchExercise(i, { name: e.target.value })}
+                    className="flex-1"
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 text-ash hover:text-magenta disabled:opacity-30"
+                    disabled={exercises.length === 1}
+                    onClick={() => setExercises(exercises.filter((_, j) => j !== i))}
+                    title="Remove exercise"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {ex.sets.map((s, j) => (
+                    <div key={j} className="flex items-center gap-2">
+                      <span className="w-9 shrink-0 font-mono text-xs tabular-nums text-ash">S{j + 1}</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={200}
+                        placeholder="reps"
+                        value={s.reps}
+                        onChange={(e) => patchSet(i, j, { reps: e.target.value })}
+                        className="w-20!"
+                      />
+                      <span className="text-xs text-ash">×</span>
+                      <Input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        max={600}
+                        placeholder="kg"
+                        value={s.weight_kg}
+                        onChange={(e) => patchSet(i, j, { weight_kg: e.target.value })}
+                        className="w-24!"
+                      />
+                      <Input
+                        type="number"
+                        min={0}
+                        max={10}
+                        placeholder="RIR"
+                        value={s.rir}
+                        onChange={(e) => patchSet(i, j, { rir: e.target.value })}
+                        className="w-16!"
+                      />
+                      <button
+                        type="button"
+                        className="text-ash hover:text-magenta disabled:opacity-30"
+                        disabled={ex.sets.length === 1}
+                        onClick={() => patchExercise(i, { sets: ex.sets.filter((_, k) => k !== j) })}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <Button type="button" variant="ghost" onClick={() => addSet(i)} className="px-2 py-1 text-xs">
+                  + Add set
+                </Button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => setExercises([...exercises, emptyExercise()])}>
+              + Add exercise
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy} className="ml-auto">
+              {busy ? "Saving..." : "Save workout"}
+            </Button>
+          </div>
+          <Input placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          {error && <p className="text-sm text-magenta">{error}</p>}
+        </form>
+      )}
     </Card>
   );
 }
 
-function TemplatesCard({ userId }: { userId: string }) {
-  const templates = useFetch(() => api.workoutTemplates(userId), [userId]);
-  const [creating, setCreating] = useState(false);
+/* ---- structured template builder ---- */
+
+type TemplateRowDraft = {
+  name: string;
+  sets: string;
+  reps: string;
+  weight_kg: string;
+  rpe_target: string;
+  rest_sec: string;
+};
+
+const emptyTemplateRow = (): TemplateRowDraft => ({
+  name: "",
+  sets: "3",
+  reps: "8-12",
+  weight_kg: "",
+  rpe_target: "8",
+  rest_sec: "90",
+});
+
+function TemplatesCard({
+  userId,
+  names,
+  templates,
+  onReload,
+  onStartTemplate,
+}: {
+  userId: string;
+  names: string[];
+  templates: WorkoutTemplate[];
+  onReload: () => void;
+  onStartTemplate: (t: WorkoutTemplate) => void;
+}) {
+  const [editing, setEditing] = useState<boolean>(false);
   const [name, setName] = useState("");
-  const [text, setText] = useState("");
+  const [rows, setRows] = useState<TemplateRowDraft[]>([emptyTemplateRow()]);
   const [error, setError] = useState("");
 
   const seed = async () => {
     await api.seedWorkoutTemplates(userId);
-    templates.reload();
+    onReload();
+  };
+
+  const openNew = () => {
+    setName("");
+    setRows([emptyTemplateRow()]);
+    setError("");
+    setEditing((e) => !e);
+  };
+
+  const openEdit = (t: WorkoutTemplate) => {
+    setName(t.name);
+    setRows(
+      t.exercises.map((e) => ({
+        name: e.name,
+        sets: String(e.sets),
+        reps: e.reps,
+        weight_kg: e.weight_kg != null ? String(e.weight_kg) : "",
+        rpe_target: e.rpe_target ?? "",
+        rest_sec: e.rest_sec != null ? String(e.rest_sec) : "90",
+      }))
+    );
+    setError("");
+    setEditing(true);
   };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    const lines = text.split("\n").filter((l) => l.trim());
-    if (!name.trim() || !lines.length) {
-      setError("Name and at least one exercise line required.");
+    const clean = rows
+      .filter((r) => r.name.trim())
+      .map((r) => ({
+        name: r.name.trim().slice(0, 120),
+        sets: Math.max(1, Math.min(20, Number(r.sets) || 3)),
+        reps: r.reps.trim() || "8",
+        weight_kg: r.weight_kg !== "" ? Number(r.weight_kg) : null,
+        rpe_target: r.rpe_target.trim(),
+        rest_sec: r.rest_sec !== "" ? Math.max(15, Math.min(600, Number(r.rest_sec) || 90)) : null,
+      }));
+    if (!name.trim() || !clean.length) {
+      setError("Template name and at least one exercise are required.");
       return;
     }
     try {
-      await api.saveWorkoutTemplate(userId, { name: name.trim(), exercises: lines.map(parseTemplateLine) });
+      await api.saveWorkoutTemplate(userId, { name: name.trim(), exercises: clean });
       setName("");
-      setText("");
-      setCreating(false);
-      templates.reload();
+      setRows([emptyTemplateRow()]);
+      setEditing(false);
+      onReload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
     }
@@ -427,53 +907,159 @@ function TemplatesCard({ userId }: { userId: string }) {
       title="Templates"
       action={
         <div className="flex gap-2">
-          <Button onClick={seed}>Load starter templates</Button>
-          <Button onClick={() => setCreating(!creating)}>
+          <Button type="button" onClick={() => void seed()} className="text-xs">
+            Load starters
+          </Button>
+          <Button type="button" onClick={openNew} className="text-xs">
             <BookmarkPlus className="mr-1 inline h-3.5 w-3.5" />
             New
           </Button>
         </div>
       }
     >
-      {creating && (
-        <form onSubmit={save} className="mb-4 space-y-3 rounded-xl border border-edge p-3">
-          <Input placeholder="Template name (Push Day)" value={name} onChange={(e) => setName(e.target.value)} />
-          <Textarea
-            rows={4}
-            placeholder={"One exercise per line:\nBench press: 4x6-8 @80 rpe7-8\nIncline dumbbell press: 3x8-10"}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-          {error && <p className="text-sm text-ember">{error}</p>}
-          <Button type="submit" variant="primary">
-            Save template
-          </Button>
+      {editing && (
+        <form onSubmit={save} className="mb-4 space-y-3 rounded-2xl border border-white/[0.08] bg-night-3/70 p-4">
+          <datalist id="template-exercise-names">
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+          <Input placeholder="Template name (e.g. Push Day)" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="space-y-2">
+            {rows.map((r, idx) => (
+              <div key={idx} className="grid grid-cols-12 items-center gap-2">
+                <Input
+                  list="template-exercise-names"
+                  placeholder="Exercise"
+                  value={r.name}
+                  onChange={(e) => setRows((list) => list.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))}
+                  className="col-span-4"
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  placeholder="Sets"
+                  title="Sets"
+                  value={r.sets}
+                  onChange={(e) => setRows((list) => list.map((x, i) => (i === idx ? { ...x, sets: e.target.value } : x)))}
+                  className="col-span-2 sm:col-span-1"
+                />
+                <Input
+                  placeholder="Reps"
+                  title="Target reps (e.g. 6-8)"
+                  value={r.reps}
+                  onChange={(e) => setRows((list) => list.map((x, i) => (i === idx ? { ...x, reps: e.target.value } : x)))}
+                  className="col-span-2"
+                />
+                <Input
+                  type="number"
+                  step="0.5"
+                  placeholder="kg"
+                  title="Default weight (optional)"
+                  value={r.weight_kg}
+                  onChange={(e) =>
+                    setRows((list) => list.map((x, i) => (i === idx ? { ...x, weight_kg: e.target.value } : x)))
+                  }
+                  className="col-span-2 sm:col-span-2"
+                />
+                <Input
+                  placeholder="RPE"
+                  title="Target RPE"
+                  value={r.rpe_target}
+                  onChange={(e) =>
+                    setRows((list) => list.map((x, i) => (i === idx ? { ...x, rpe_target: e.target.value } : x)))
+                  }
+                  className="hidden sm:col-span-1 sm:block"
+                />
+                <Input
+                  type="number"
+                  min={15}
+                  max={600}
+                  placeholder="Rest s"
+                  title="Rest seconds"
+                  value={r.rest_sec}
+                  onChange={(e) =>
+                    setRows((list) => list.map((x, i) => (i === idx ? { ...x, rest_sec: e.target.value } : x)))
+                  }
+                  className="col-span-1"
+                />
+                <button
+                  type="button"
+                  className="col-span-1 flex justify-center text-ash hover:text-magenta disabled:opacity-30"
+                  disabled={rows.length === 1}
+                  onClick={() => setRows((list) => list.filter((_, i) => i !== idx))}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          {error && <p className="text-sm text-magenta">{error}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => setRows((list) => [...list, emptyTemplateRow()])}>
+              + Add exercise
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" className="ml-auto">
+              Save template
+            </Button>
+          </div>
         </form>
       )}
-      {!templates.data?.length ? (
+      {!templates.length ? (
         <Empty>
-          No templates yet. "Load starter templates" adds Push/Pull/Legs; or create your own. The coach
-          on Telegram knows them too — ask "what am I doing on push day?".
+          No templates yet. Click &quot;Load starters&quot; for Push/Pull/Legs, or build your own structured deck.
         </Empty>
       ) : (
         <ul className="space-y-2">
-          {templates.data.map((t) => (
-            <li key={t.id} className="flex items-start justify-between gap-2 rounded-lg bg-night-3 p-3">
-              <div className="min-w-0">
-                <span className="text-sm font-semibold text-cloud">{t.name}</span>
+          {templates.map((t) => (
+            <li
+              key={t.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-night-3/65 p-3.5"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="font-grotesk text-sm font-bold text-cloud">{t.name}</span>
                 <p className="mt-0.5 text-xs text-mist">
-                  {t.exercises.map((e) => `${e.name} ${e.sets}x${e.reps}`).join(" · ")}
+                  {t.exercises
+                    .map(
+                      (e) =>
+                        `${e.name} ${e.sets}×${e.reps}${e.rest_sec ? ` (${e.rest_sec}s)` : ""}`
+                    )
+                    .join(" · ")}
                 </p>
               </div>
-              <button
-                className="shrink-0 text-ash hover:text-ember"
-                onClick={async () => {
-                  await api.deleteWorkoutTemplate(userId, t.name);
-                  templates.reload();
-                }}
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="primary"
+                  className="flex items-center gap-1 px-3 py-1.5 text-xs"
+                  onClick={() => onStartTemplate(t)}
+                >
+                  <Play className="h-3 w-3 fill-current" /> Start
+                </Button>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 text-ash transition-colors hover:bg-white/[0.05] hover:text-cloud"
+                  onClick={() => openEdit(t)}
+                  title="Edit template"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 text-ash transition-colors hover:bg-magenta/10 hover:text-magenta"
+                  onClick={async () => {
+                    await api.deleteWorkoutTemplate(userId, t.name);
+                    onReload();
+                  }}
+                  title="Delete template"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -483,79 +1069,187 @@ function TemplatesCard({ userId }: { userId: string }) {
 }
 
 function WorkoutCard({ userId, workout, onDeleted }: { userId: string; workout: Workout; onDeleted: () => void }) {
+  const stats = workoutStats(workout);
   const remove = async () => {
     await api.deleteWorkout(userId, workout.id);
     onDeleted();
   };
   return (
-    <div className="rounded-xl border border-edge bg-night-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className="rounded-xl border border-white/[0.06] bg-night-3/65 p-4 transition-colors hover:border-white/[0.12]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Dumbbell className="h-4 w-4 text-lime" />
-          <span className="text-sm font-semibold text-cloud">{workout.session_name}</span>
+          <span className="font-grotesk text-sm font-bold text-cloud">{workout.session_name}</span>
           {workout.duration_min != null && <Badge>{workout.duration_min} min</Badge>}
+          {stats.volume > 0 && <Badge tone="lime">{stats.volume.toLocaleString()} kg</Badge>}
+          {stats.avgRir != null && <Badge>RIR {stats.avgRir}</Badge>}
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-mist">{workout.date}</span>
-          <button onClick={remove} className="text-ash transition-colors hover:text-ember">
+          <span className="font-mono text-xs text-mist">{workout.date}</span>
+          <button onClick={() => void remove()} className="text-ash transition-colors hover:text-magenta">
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       </div>
       <ul className="mt-3 space-y-1.5">
-        {workout.exercises.map((exercise, index) => (
-          <li key={index} className="flex justify-between gap-4 text-sm">
-            <span className="text-cloud">{exercise.name}</span>
-            <span className="shrink-0 text-mist">{formatSets(exercise.sets)}</span>
-          </li>
-        ))}
+        {workout.exercises.map((exercise, index) => {
+          const isSkipped = Boolean(exercise.skipped && !exercise.sets.length);
+          return (
+            <li key={index} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span className={isSkipped ? "text-ash line-through" : "text-cloud"}>{exercise.name}</span>
+                {exercise.substituted_from && (
+                  <Badge tone="amber">ALT · for {exercise.substituted_from}</Badge>
+                )}
+              </span>
+              {isSkipped ? (
+                <span className="inline-flex items-center gap-1.5">
+                  {exercise.note && <span className="text-xs italic text-ash">{exercise.note}</span>}
+                  <Badge>Skipped</Badge>
+                </span>
+              ) : (
+                <span className="shrink-0 font-mono text-xs text-mist">{formatSets(exercise.sets)}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
-      {workout.notes && <p className="mt-2 text-xs italic text-mist">{workout.notes}</p>}
+      {workout.notes && <p className="mt-2.5 text-xs italic text-mist">{workout.notes}</p>}
     </div>
   );
 }
 
 export default function Workouts({ userId }: { userId: string }) {
-  const workouts = useFetch(() => api.workouts(userId, 30), [userId]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [overviewDays, setOverviewDays] = useState(90);
+  const workouts = useFetch(() => api.workouts(userId, overviewDays), [userId, overviewDays]);
   const session = useFetch(() => api.todaySession(userId), [userId]);
   const names = useFetch(() => api.exerciseNames(userId, 365), [userId]);
+  const templates = useFetch(() => api.workoutTemplates(userId), [userId]);
+  const programs = useFetch(() => api.programs(userId, "active"), [userId]);
+  const [templateIntent, setTemplateIntent] = useState<AutoStartIntent | null>(null);
+
+  const activeTraining = (programs.data ?? []).find((p) => p.kind === "training") ?? null;
+
+  const urlAutoStart = useMemo<AutoStartIntent | null>(() => {
+    const startToday = searchParams.get("start");
+    const progDayRaw = searchParams.get("programDay");
+    const tplName = searchParams.get("template");
+
+    if (startToday === "today" && session.data?.exercises?.length) {
+      return {
+        key: "url:today",
+        spec: {
+          sessionName: session.data.session_name || "Today's Planned Session",
+          exercises: session.data.exercises,
+        },
+      };
+    }
+    if (progDayRaw != null && activeTraining) {
+      const idx = Number(progDayRaw);
+      const weeks = (activeTraining.payload?.weeks ?? []) as {
+        days?: { name?: string; focus?: string; exercises?: PlannedExercise[] }[];
+      }[];
+      const day = weeks[0]?.days?.[idx];
+      if (day?.exercises?.length) {
+        return {
+          key: `url:day:${idx}`,
+          spec: {
+            sessionName: day.name || day.focus || `Day ${idx + 1}`,
+            exercises: day.exercises,
+          },
+        };
+      }
+    }
+    if (tplName && templates.data) {
+      const tpl = templates.data.find((t) => t.name.toLowerCase() === tplName.toLowerCase());
+      if (tpl) {
+        return {
+          key: `url:tpl:${tpl.id}`,
+          spec: {
+            sessionName: tpl.name,
+            exercises: tpl.exercises,
+          },
+        };
+      }
+    }
+    return null;
+  }, [searchParams, session.data, activeTraining, templates.data]);
+
+  const effectiveAutoStart = templateIntent ?? urlAutoStart;
 
   if (workouts.loading) return <Spinner />;
 
   return (
     <div>
-      <PageHeader title="Workouts" subtitle="Log sessions here or just text them to the coach on Telegram." />
+      <PageHeader
+        title="Workouts"
+        subtitle="Swipe through sets, track RIR & rest automatically, and watch your strength curve."
+      />
 
-      {session.data && (
-        <Card title="Today's planned session" className="mb-4">
-          <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-cloud">{session.data.text}</pre>
-        </Card>
-      )}
+      <ActiveWorkout
+        userId={userId}
+        todaySession={session.data ?? null}
+        activeTraining={activeTraining}
+        templates={templates.data ?? []}
+        exerciseNames={names.data ?? []}
+        autoStart={effectiveAutoStart}
+        onTemplateCreated={templates.reload}
+        onSaved={() => {
+          workouts.reload();
+          session.reload();
+          names.reload();
+          setTemplateIntent(null);
+          if (searchParams.toString()) setSearchParams({}, { replace: true });
+        }}
+      />
 
-      <div className="mb-4">
+      <TrainingOverview
+        workouts={workouts.data ?? []}
+        days={overviewDays}
+        onDaysChange={setOverviewDays}
+      />
+
+      <div className="mb-5">
         <Progression userId={userId} />
       </div>
 
-      <div className="mb-4">
-        <TemplatesCard userId={userId} />
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <LogWorkoutCard
+      <div className="mb-5">
+        <TemplatesCard
           userId={userId}
           names={names.data ?? []}
+          templates={templates.data ?? []}
+          onReload={templates.reload}
+          onStartTemplate={(t) =>
+            setTemplateIntent({
+              key: `tpl:${t.id}:${Date.now()}`,
+              spec: {
+                sessionName: t.name,
+                exercises: t.exercises,
+              },
+            })
+          }
+        />
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ManualLogCard
+          userId={userId}
+          names={names.data ?? []}
+          templates={templates.data ?? []}
           onLogged={() => {
             workouts.reload();
             session.reload();
+            names.reload();
           }}
         />
 
-        <Card title="Last 30 days">
+        <Card title="Recent sessions">
           {workouts.error ? (
             <ErrorNote error={workouts.error} />
           ) : workouts.data && workouts.data.length ? (
             <div className="space-y-3">
-              {[...workouts.data].reverse().map((workout) => (
+              {[...workouts.data].reverse().slice(0, 15).map((workout) => (
                 <WorkoutCard key={workout.id} userId={userId} workout={workout} onDeleted={workouts.reload} />
               ))}
             </div>

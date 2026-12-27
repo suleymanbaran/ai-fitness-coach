@@ -194,7 +194,7 @@ def test_workout_endpoints(plan_app):
     assert r.status_code == 200
     body = r.json()
     assert body["program_id"] == program["id"]
-    assert body["exercises"][0]["sets"][0] == {"reps": 10, "weight_kg": 120.0, "rpe": 7.0, "rir": None}
+    assert body["exercises"][0]["sets"][0] == {"reps": 10, "weight_kg": 120.0, "rpe": 7.0, "rir": None, "rest_sec": None}
     assert str(body["date"]) == str(TODAY)
 
     workouts = client.get("/users/u1/workouts?days=7").json()
@@ -272,7 +272,7 @@ def test_exercise_history_endpoint_and_tool(plan_app):
         ("Bench press", 80.0, 10, 800.0),
         ("Incline bench press", 60.0, 8, 480.0),
     ]
-    assert history[0]["sets"][1] == {"reps": 5, "weight_kg": 80.0, "rpe": 8.0, "rir": None}
+    assert history[0]["sets"][1] == {"reps": 5, "weight_kg": 80.0, "rpe": 8.0, "rir": None, "rest_sec": None}
 
     # The LLM tool renders the same data as compact text lines.
     from app.config import Settings
@@ -496,3 +496,127 @@ def test_today_session_matches_named_dates():
     assert "Bench press" in today_session(program, _date(2026, 11, 13))
     assert "30 min zone 2" in today_session(program, _date(2026, 11, 14))
     assert "does not cover" in today_session(program, _date(2026, 11, 25))
+
+
+def test_today_session_endpoint_returns_structured_exercises(plan_app):
+    from datetime import datetime, UTC
+    from app.db.models import Program as ProgramRow
+
+    client = plan_app.client
+    program = generate(client).json()
+    client.post(f"/users/u1/programs/{program['id']}/activate")
+    row = plan_app.db.get(ProgramRow, program["id"])
+    # Pin activated_at to this week's Monday so weekday 0..3 always map deterministically.
+    this_monday = TODAY - timedelta(days=TODAY.weekday())
+    row.activated_at = datetime(this_monday.year, this_monday.month, this_monday.day, tzinfo=UTC)
+    plan_app.db.commit()
+
+    resp = client.get("/users/u1/session/today").json()
+    if TODAY.weekday() < 4:
+        assert resp["session_name"] is not None
+        assert len(resp["exercises"]) >= 1
+    else:
+        assert resp["exercises"] == []
+
+
+def test_rest_sec_and_avg_rir_persisted_and_exposed_to_llm(plan_app):
+    client = plan_app.client
+    client.post("/users/u1/workouts", json={
+        "session_name": "Push A",
+        "exercises": [{"name": "Bench press", "sets": [
+            {"reps": 8, "weight_kg": 80, "rir": 2, "rest_sec": 120},
+            {"reps": 7, "weight_kg": 80, "rir": 1, "rest_sec": 135},
+        ]}],
+    })
+    hist = client.get("/users/u1/exercises/history", params={"name": "bench"}).json()
+    assert hist[0]["sets"][0]["rest_sec"] == 120
+    assert hist[0]["avg_rir"] == 1.5
+
+    strength = client.get("/users/u1/exercises/strength", params={"name": "bench"}).json()
+    assert strength["weekly"][0]["avg_rir"] == 1.5
+
+    _, handlers = build_ask_tools(plan_app.db, "u1", Settings(_env_file=None))
+    hist_text = handlers["exercise_history"]({"exercise": "bench"})
+    assert "rir2" in hist_text and "rir1" in hist_text
+    assert "avg RIR 1.5" in hist_text
+
+    strength_text = handlers["strength_summary"]({"exercise": "bench"})
+    assert "avg RIR 1.5" in strength_text
+
+
+def test_skipped_and_substituted_exercises_schema_and_llm_formatting():
+    from pydantic import ValidationError
+    from app.programs.schemas import LoggedExercise, WorkoutOut
+    from app.rag.prompt import format_workouts
+    from datetime import datetime, UTC
+
+    # Non-skipped exercise with zero sets must fail validation.
+    with pytest.raises(ValidationError):
+        LoggedExercise(name="Bench press", sets=[], skipped=False)
+
+    # Skipped exercise with zero sets is valid.
+    skipped = LoggedExercise(name="Cable fly", sets=[], skipped=True, note="machine occupied")
+    swapped = LoggedExercise(
+        name="Dumbbell bench press",
+        sets=[{"reps": 8, "weight_kg": 30, "rir": 2}],
+        substituted_from="Bench press",
+        note="bench busy",
+    )
+    normal = LoggedExercise(name="Lateral raise", sets=[{"reps": 15, "weight_kg": 10}])
+
+    workout = WorkoutOut(
+        id=1,
+        date=TODAY,
+        program_id=None,
+        session_name="Push A",
+        exercises=[swapped, normal, skipped],
+        duration_min=50,
+        notes=None,
+        created_at=datetime.now(UTC),
+    )
+    text = format_workouts([workout])
+    assert "Dumbbell bench press [ALT for Bench press] (8 reps, @ 30 kg, 2 RIR) [bench busy]" in text
+    assert "Lateral raise (15 reps, @ 10 kg)" in text
+    assert "Cable fly [SKIPPED (machine occupied)]" in text
+
+
+def test_skipped_and_substituted_exercises_history_and_tools(plan_app):
+    client = plan_app.client
+    # Reject empty non-skipped exercise via HTTP 422.
+    bad = client.post("/users/u1/workouts", json={
+        "session_name": "Bad",
+        "exercises": [{"name": "Bench press", "sets": [], "skipped": False}],
+    })
+    assert bad.status_code == 422
+
+    ok = client.post("/users/u1/workouts", json={
+        "session_name": "Push A",
+        "exercises": [
+            {
+                "name": "Dumbbell bench press",
+                "substituted_from": "Bench press",
+                "note": "bench busy",
+                "sets": [{"reps": 10, "weight_kg": 30, "rir": 2, "rest_sec": 90}],
+            },
+            {
+                "name": "Cable fly",
+                "skipped": True,
+                "note": "machine occupied",
+                "sets": [],
+            },
+        ],
+    })
+    assert ok.status_code == 200
+
+    names = client.get("/users/u1/exercises").json()
+    assert "Dumbbell bench press" in names
+    assert "Cable fly" not in names
+
+    assert client.get("/users/u1/exercises/history", params={"name": "cable fly"}).json() == []
+    hist = client.get("/users/u1/exercises/history", params={"name": "dumbbell bench"}).json()
+    assert len(hist) == 1
+    assert hist[0]["substituted_from"] == "Bench press"
+
+    _, handlers = build_ask_tools(plan_app.db, "u1", Settings(_env_file=None))
+    tool_out = handlers["exercise_history"]({"exercise": "dumbbell bench"})
+    assert "[alt for Bench press]" in tool_out

@@ -495,10 +495,27 @@ def review_program(
         planned = sum(len(w.get("days", [])) for w in weeks[: week_idx + 1])
         lines.append(f"Sessions planned through week {week_idx + 1}: {planned}; completed: {len(workouts)}.")
         for w in workouts:
-            lines.append(
-                f"  {w.date} {w.session_name}: "
-                + "; ".join(f"{e.name} {len(e.sets)}x" for e in w.exercises[:6])
-            )
+            ex_summaries = []
+            for e in w.exercises[:6]:
+                if e.skipped and not e.sets:
+                    note_part = f": {e.note}" if e.note else ""
+                    ex_summaries.append(f"{e.name} [SKIPPED{note_part}]")
+                    continue
+                set_parts = []
+                for s in e.sets:
+                    weight_part = f"{s.weight_kg:g}kgx" if s.weight_kg is not None else ""
+                    reps_part = f"{s.reps}" if s.reps is not None else "?"
+                    rir_part = (
+                        f" rir{s.rir}"
+                        if s.rir is not None
+                        else (f" rpe{s.rpe:g}" if s.rpe is not None else "")
+                    )
+                    set_parts.append(f"{weight_part}{reps_part}{rir_part}")
+                alt_part = f" [ALT for {e.substituted_from}]" if e.substituted_from else ""
+                ex_summaries.append(
+                    f"{e.name}{alt_part} ({', '.join(set_parts)})" if set_parts else f"{e.name}{alt_part} 0x"
+                )
+            lines.append(f"  {w.date} {w.session_name}: " + "; ".join(ex_summaries))
     else:
         target = program.payload.get("target_kcal")
         intake = [d for d in intake_window(db, program.user_id, days=max((today - start).days, 1)) if d.entries]
@@ -599,6 +616,8 @@ def exercise_names(db: Session, user_id: str, days: int = 90) -> list[str]:
     canonical: dict[str, str] = {}
     for row in rows:
         for exercise in row.exercises or []:
+            if exercise.get("skipped") and not exercise.get("sets"):
+                continue
             name = str(exercise.get("name") or "").strip()
             if name:
                 canonical.setdefault(name.lower(), name)
@@ -619,6 +638,19 @@ def _row_e1rm(sets: list[ExerciseSetOut]) -> float | None:
     return max(candidates) if candidates else None
 
 
+def _set_rir(s: ExerciseSetOut) -> float | None:
+    if s.rir is not None:
+        return float(s.rir)
+    if s.rpe is not None:
+        return round(10.0 - s.rpe, 1)
+    return None
+
+
+def _avg_rir(sets: list[ExerciseSetOut]) -> float | None:
+    values = [v for s in sets if (v := _set_rir(s)) is not None]
+    return round(sum(values) / len(values), 1) if values else None
+
+
 def exercise_history(db: Session, user_id: str, name: str, days: int = 90) -> list[ExerciseHistoryRow]:
     """Per-session performance for exercises whose name contains `name` (case-insensitive),
     with progression aggregates: best weight, total reps, volume and estimated 1RM."""
@@ -632,12 +664,18 @@ def exercise_history(db: Session, user_id: str, name: str, days: int = 90) -> li
     history: list[ExerciseHistoryRow] = []
     for row in rows:
         for exercise in row.exercises or []:
+            if exercise.get("skipped") and not exercise.get("sets"):
+                continue
             exercise_name = str(exercise.get("name") or "").strip()
             if not exercise_name or needle not in exercise_name.lower():
                 continue
             sets = [
                 ExerciseSetOut(
-                    reps=s.get("reps"), weight_kg=s.get("weight_kg"), rpe=s.get("rpe"), rir=s.get("rir")
+                    reps=s.get("reps"),
+                    weight_kg=s.get("weight_kg"),
+                    rpe=s.get("rpe"),
+                    rir=s.get("rir"),
+                    rest_sec=s.get("rest_sec"),
                 )
                 for s in exercise.get("sets", [])
             ]
@@ -652,6 +690,9 @@ def exercise_history(db: Session, user_id: str, name: str, days: int = 90) -> li
                     total_reps=sum(s.reps or 0 for s in sets),
                     volume_kg=round(sum((s.reps or 0) * (s.weight_kg or 0) for s in sets), 1),
                     est_1rm_kg=_row_e1rm(sets),
+                    avg_rir=_avg_rir(sets),
+                    substituted_from=exercise.get("substituted_from"),
+                    note=exercise.get("note"),
                 )
             )
     return history
@@ -674,6 +715,7 @@ def strength_summary(db: Session, user_id: str, name: str, weeks: int = 8) -> St
             total_reps=sum(r.total_reps for r in week_rows),
             volume_kg=round(sum(r.volume_kg for r in week_rows), 1),
             top_e1rm_kg=max((r.est_1rm_kg for r in week_rows if r.est_1rm_kg is not None), default=None),
+            avg_rir=_avg_rir([s for r in week_rows for s in r.sets]),
         )
         for week_start, week_rows in sorted(by_week.items())
     ]
@@ -715,32 +757,61 @@ def _day_name_date(name: str) -> tuple[int, int] | None:
     return None
 
 
-def today_session(program: Program, day: date) -> str:
-    """The planned session for `day`. Plans whose day names carry real calendar dates are matched
-    by date (a plan can start any weekday); otherwise falls back to the Monday-first slot index."""
+def _resolve_session_slot(program: Program, day: date) -> tuple[int, str, dict | None, str | None]:
+    """Resolve the week index, focus, session dict (or None) and fallback message for `day`."""
     weeks = program.payload.get("weeks", [])
     if not weeks:
-        return "The active program has no weeks in its payload."
+        return 0, "", None, "The active program has no weeks in its payload."
     anchor = program.activated_at or program.created_at or datetime.now(UTC)
     start = anchor.date()
     week_idx = min(max((day - start).days // 7, 0), len(weeks) - 1)
     week = weeks[week_idx]
     days_list = week.get("days", [])
-    header = f"Week {week_idx + 1} ({week.get('focus', '')})"
+    week_focus = str(week.get("focus", ""))
+    header = f"Week {week_idx + 1} ({week_focus})"
 
     named_dates = [_day_name_date(str(s.get("name", ""))) for s in days_list]
     if any(named_dates):
         session = next((s for s, md in zip(days_list, named_dates) if md == (day.month, day.day)), None)
         if session is None:
             return (
+                week_idx,
+                week_focus,
+                None,
                 f"{header}: the active plan does not cover {day.isoformat()} — it spans "
-                f"{len(days_list)} dated days. Treat as rest/light activity unless the user asks to adjust."
+                f"{len(days_list)} dated days. Treat as rest/light activity unless the user asks to adjust.",
             )
     else:
         slot = day.weekday()
         if slot >= len(days_list):
-            return f"{header}: rest day — no session planned for today."
+            return week_idx, week_focus, None, f"{header}: rest day — no session planned for today."
         session = days_list[slot]
+    return week_idx, week_focus, session, None
+
+
+def today_session_data(program: Program, day: date) -> dict | None:
+    """Structured session dict for `day`, or None when it is a rest/uncovered day."""
+    week_idx, week_focus, session, _ = _resolve_session_slot(program, day)
+    if session is None:
+        return None
+    return {
+        "week_idx": week_idx,
+        "week_focus": week_focus,
+        "name": session.get("name"),
+        "focus": session.get("focus"),
+        "day_type": session.get("day_type", "strength"),
+        "cardio": session.get("cardio") or None,
+        "exercises": list(session.get("exercises") or []),
+    }
+
+
+def today_session(program: Program, day: date) -> str:
+    """The planned session for `day`. Plans whose day names carry real calendar dates are matched
+    by date (a plan can start any weekday); otherwise falls back to the Monday-first slot index."""
+    week_idx, week_focus, session, message = _resolve_session_slot(program, day)
+    if session is None:
+        return message or ""
+    header = f"Week {week_idx + 1} ({week_focus})"
     day_type = session.get("day_type", "strength")
     lines = [f"{header}: {session.get('name')} — {session.get('focus')} [{day_type}]"]
     if session.get("cardio"):

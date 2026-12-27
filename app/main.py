@@ -282,12 +282,14 @@ def ask(
             tools=tools,
             tool_handlers=handlers,
             cache_key=f"coach:{payload.user_id}",
+            images=payload.images or None,
         )
     except APIError as exc:
         logger.warning("OpenAI call failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="The AI service failed. Try again in a moment.") from exc
 
-    append_message(db, payload.user_id, payload.channel, "user", payload.question)
+    stored_question = f"[Photo] {payload.question}" if payload.images else payload.question
+    append_message(db, payload.user_id, payload.channel, "user", stored_question)
     append_message(db, payload.user_id, payload.channel, "assistant", reply.text)
     record_llm_call(db, payload.user_id, reply.usage, tier="fast", purpose="ask")
     db.commit()
@@ -424,8 +426,9 @@ def compute_meal(
     db: Session = Depends(get_db),
     current: str | None = Depends(current_user_id),
     coach: CoachClient = Depends(get_coach),
+    integrations: Integrations = Depends(get_integrations),
 ) -> MealComputeOut:
-    """Estimate kcal/macros for name+grams item lines in one batched model call."""
+    """Estimate kcal/macros for name+grams item lines (Firecrawl web lookup first when configured)."""
     authorize(user_id, current)
     if db.get(User, user_id) is None:
         raise HTTPException(status_code=404, detail=f"User {user_id} not found")
@@ -433,6 +436,7 @@ def compute_meal(
     try:
         resolved = resolve_items(
             items,
+            firecrawl=getattr(integrations, "firecrawl", None),
             coach=coach, db=db, user_id=user_id,
         )
     except ValueError as exc:

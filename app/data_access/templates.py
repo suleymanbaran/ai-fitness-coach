@@ -45,6 +45,7 @@ class WorkoutTemplateExercise(BaseModel):
     reps: str = Field("8", max_length=20, description="rep target or range, e.g. '8' or '6-8'")
     weight_kg: float | None = Field(None, ge=0, le=1000)
     rpe_target: str = Field("", max_length=10)
+    rest_sec: int | None = Field(None, ge=15, le=600)
 
 
 class WorkoutTemplateOut(BaseModel):
@@ -61,27 +62,27 @@ class WorkoutTemplateIn(BaseModel):
 
 DEFAULT_WORKOUT_TEMPLATES: dict[str, list[dict]] = {
     "Push Day": [
-        {"name": "Bench press", "sets": 4, "reps": "6-8", "weight_kg": None, "rpe_target": "7-8"},
-        {"name": "Incline dumbbell press", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8"},
-        {"name": "Overhead press", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7"},
-        {"name": "Cable fly", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Triceps pushdown", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Lateral raise", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8"},
+        {"name": "Bench press", "sets": 4, "reps": "6-8", "weight_kg": None, "rpe_target": "7-8", "rest_sec": 120},
+        {"name": "Incline dumbbell press", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8", "rest_sec": 90},
+        {"name": "Overhead press", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7", "rest_sec": 120},
+        {"name": "Cable fly", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
+        {"name": "Triceps pushdown", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
+        {"name": "Lateral raise", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
     ],
     "Pull Day": [
-        {"name": "Lat pulldown", "sets": 4, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8"},
-        {"name": "Chest supported row", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8"},
-        {"name": "Seated cable row", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Face pull", "sets": 3, "reps": "15", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Barbell curl", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Hammer curl", "sets": 3, "reps": "12", "weight_kg": None, "rpe_target": "8"},
+        {"name": "Lat pulldown", "sets": 4, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8", "rest_sec": 90},
+        {"name": "Chest supported row", "sets": 3, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8", "rest_sec": 90},
+        {"name": "Seated cable row", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8", "rest_sec": 90},
+        {"name": "Face pull", "sets": 3, "reps": "15", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
+        {"name": "Barbell curl", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
+        {"name": "Hammer curl", "sets": 3, "reps": "12", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
     ],
     "Leg Day": [
-        {"name": "Leg press", "sets": 4, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8"},
-        {"name": "Leg curl", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Leg extension", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Hip thrust", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8"},
-        {"name": "Calf raise", "sets": 4, "reps": "12-15", "weight_kg": None, "rpe_target": "8"},
+        {"name": "Leg press", "sets": 4, "reps": "8-10", "weight_kg": None, "rpe_target": "7-8", "rest_sec": 120},
+        {"name": "Leg curl", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8", "rest_sec": 90},
+        {"name": "Leg extension", "sets": 3, "reps": "12-15", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
+        {"name": "Hip thrust", "sets": 3, "reps": "10-12", "weight_kg": None, "rpe_target": "8", "rest_sec": 120},
+        {"name": "Calf raise", "sets": 4, "reps": "12-15", "weight_kg": None, "rpe_target": "8", "rest_sec": 60},
     ],
 }
 

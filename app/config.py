@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     fatsecret_consumer_secret: str = ""
     # Premier unlocks foods.search v6 (better relevance); Basic keys must leave this false.
     fatsecret_premier: bool = False
+    # Firecrawl web search + page scraping for exact branded/packaged nutrition facts.
+    firecrawl_api_key: str = ""
+    firecrawl_base_url: str = "https://api.firecrawl.dev"
+    firecrawl_timeout_seconds: float = 20.0
 
     # Telegram bot (long-polling worker; no public URL needed). The bot serves exactly one
     # Telegram chat and maps it to one coach profile. TELEGRAM_API_TOKEN comes from

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Flame, RefreshCw } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Flame, Play, RefreshCw } from "lucide-react";
 import { api } from "../api";
 import { useFetch, todayISO } from "../hooks";
 import { Badge, Button, Card, Empty, ErrorNote, PageHeader, Spinner, Stat } from "../components/ui";
@@ -44,6 +45,7 @@ function CalorieRing({ eaten, target }: { eaten: number; target: number | null }
 }
 
 export default function Today({ userId }: { userId: string }) {
+  const navigate = useNavigate();
   const today = todayISO();
   const profile = useFetch(() => api.user(userId), [userId]);
   const intake = useFetch(() => api.intake(userId, 1), [userId]);
@@ -149,7 +151,21 @@ export default function Today({ userId }: { userId: string }) {
           )}
         </Card>
 
-        <Card title="Today's session" className="lg:col-span-2">
+        <Card
+          title="Today's session"
+          className="lg:col-span-2"
+          action={
+            session.data?.exercises && session.data.exercises.length > 0 ? (
+              <Button
+                variant="primary"
+                className="flex items-center gap-1.5"
+                onClick={() => navigate("/workouts?start=today")}
+              >
+                <Play className="h-3.5 w-3.5" /> Start workout →
+              </Button>
+            ) : undefined
+          }
+        >
           {session.loading ? (
             <Spinner label="" />
           ) : session.data ? (

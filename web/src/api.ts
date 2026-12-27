@@ -86,6 +86,7 @@ export interface WorkoutTemplateExercise {
   reps: string;
   weight_kg?: number | null;
   rpe_target?: string;
+  rest_sec?: number | null;
 }
 
 export interface WorkoutTemplate {
@@ -100,6 +101,7 @@ export interface LoggedSet {
   weight_kg?: number | null;
   rpe?: number | null;
   rir?: number | null;
+  rest_sec?: number | null;
 }
 
 export interface Workout {
@@ -107,7 +109,13 @@ export interface Workout {
   date: string;
   program_id: number | null;
   session_name: string;
-  exercises: { name: string; sets: LoggedSet[] }[];
+  exercises: {
+    name: string;
+    sets: LoggedSet[];
+    skipped?: boolean;
+    substituted_from?: string | null;
+    note?: string | null;
+  }[];
   duration_min: number | null;
   notes: string | null;
   created_at: string;
@@ -121,7 +129,7 @@ export interface ResolvedItem {
   carbs_g: number | null;
   fat_g: number | null;
   fiber_g: number | null;
-  source: string; // "fatsecret" | "estimate" | "template" (client-side)
+  source: string; // "fatsecret" | "web" | "estimate" | "template" (client-side)
 }
 
 export interface MealCompute {
@@ -196,6 +204,7 @@ export interface ExerciseSetOut {
   weight_kg?: number | null;
   rpe?: number | null;
   rir?: number | null;
+  rest_sec?: number | null;
 }
 
 export interface ExerciseHistoryRow {
@@ -207,6 +216,9 @@ export interface ExerciseHistoryRow {
   total_reps: number;
   volume_kg: number;
   est_1rm_kg: number | null;
+  avg_rir: number | null;
+  substituted_from?: string | null;
+  note?: string | null;
 }
 
 export interface StrengthWeek {
@@ -215,6 +227,7 @@ export interface StrengthWeek {
   total_reps: number;
   volume_kg: number;
   top_e1rm_kg: number | null;
+  avg_rir: number | null;
 }
 
 export interface StrengthSummary {
@@ -249,9 +262,22 @@ export interface IntegrationStatus {
   last_error: string | null;
 }
 
+export interface PlannedExercise {
+  name: string;
+  sets: number;
+  reps: string;
+  weight_guidance?: string;
+  rpe_target?: string;
+  rest_sec?: number | null;
+}
+
 export interface TodaySession {
   program_id: number | null;
   text: string;
+  session_name?: string | null;
+  day_type?: string | null;
+  cardio?: string | null;
+  exercises?: PlannedExercise[];
 }
 
 export class ApiError extends Error {
@@ -345,8 +371,20 @@ export const api = {
     }),
 
   workoutTemplates: (id: string) => request<WorkoutTemplate[]>("GET", `/users/${id}/workout-templates`),
-  saveWorkoutTemplate: (id: string, body: { name: string; exercises: { name: string; sets: number; reps: string; weight_kg?: number | null; rpe_target?: string }[] }) =>
-    request<WorkoutTemplate>("PUT", `/users/${id}/workout-templates`, body),
+  saveWorkoutTemplate: (
+    id: string,
+    body: {
+      name: string;
+      exercises: {
+        name: string;
+        sets: number;
+        reps: string;
+        weight_kg?: number | null;
+        rpe_target?: string;
+        rest_sec?: number | null;
+      }[];
+    }
+  ) => request<WorkoutTemplate>("PUT", `/users/${id}/workout-templates`, body),
   deleteWorkoutTemplate: (id: string, name: string) =>
     request<void>("DELETE", `/users/${id}/workout-templates/${encodeURIComponent(name)}`),
   seedWorkoutTemplates: (id: string) => request<{ created: number }>("POST", `/users/${id}/workout-templates/seed`),

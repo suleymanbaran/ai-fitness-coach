@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CalendarDays, Flame, Footprints, HeartPulse, MessageCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { CalendarDays, Flame, Footprints, HeartPulse, MessageCircle, Play } from "lucide-react";
 import { api, EnergyInputs, Program } from "../api";
 import { useFetch } from "../hooks";
 import { STEP_GOAL, dayKind, GridDay } from "../planDays";
@@ -90,6 +91,15 @@ function WeeklyGrid({ program, nutrition }: { program: Program; nutrition?: Prog
                   </li>
                 ))}
               </ul>
+              {day.day_type !== "rest" && (day.exercises?.length ?? 0) > 0 && (
+                <Link
+                  to={`/workouts?programDay=${i}`}
+                  className="mt-auto flex items-center justify-center gap-1 rounded-lg border border-lime/40 bg-lime/10 px-2 py-1.5 text-xs font-semibold text-lime transition-colors hover:bg-lime/20"
+                  style={{ marginTop: "0.75rem" }}
+                >
+                  <Play className="h-3 w-3" /> Start →
+                </Link>
+              )}
             </div>
           );
         })}

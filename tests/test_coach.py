@@ -242,5 +242,20 @@ def test_citation_artifacts_are_stripped():
     assert reply.text == "Plan güncellendi. Harika."
 
 
+def test_images_attached_as_high_detail_input_image():
+    calls = []
+    client = make_client(text_response(text="100g: 250 kcal"), capture=calls)
+    data_url = "data:image/jpeg;base64,abc123"
+
+    reply = coach(client).complete("stable", [], "read this label", images=[data_url])
+
+    assert reply.text == "100g: 250 kcal"
+    user_content = calls[0]["input"][-1]["content"]
+    assert user_content == [
+        {"type": "input_text", "text": "read this label"},
+        {"type": "input_image", "image_url": data_url, "detail": "high"},
+    ]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-q"])

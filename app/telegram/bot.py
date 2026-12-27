@@ -10,6 +10,7 @@ Design notes:
 """
 
 import asyncio
+import base64
 import html
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -22,6 +23,7 @@ from app.telegram.api_client import CoachAPI, CoachAPIError
 
 TELEGRAM_MESSAGE_LIMIT = 4096
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_LABEL_PHOTO_BYTES = 10 * 1024 * 1024
 MEAL_ALIASES = {
     "breakfast": "breakfast", "kahvalti": "breakfast", "kahvaltı": "breakfast",
     "lunch": "lunch", "ogle": "lunch", "öğle": "lunch",
@@ -29,6 +31,11 @@ MEAL_ALIASES = {
     "snack": "snack", "atistirma": "snack", "atıştırma": "snack",
 }
 MACROS = ("protein_g", "carbs_g", "fat_g", "fiber_g")
+DEFAULT_PHOTO_PROMPT = (
+    "Bu fotoğraftaki ürün ambalajını veya besin değerleri etiketini analiz et. "
+    "Değerleri çıkar (sadece ön yüz görünüyorsa ürünü web'de ara) ve miktar belirtilmediyse "
+    "kaç gram/porsiyon tükettiğimi sor."
+)
 
 
 def split_message(text: str, limit: int = TELEGRAM_MESSAGE_LIMIT) -> list[str]:
@@ -76,7 +83,7 @@ class CoachBot:
         application.add_handler(CommandHandler("fix", self.cmd_fix))
         application.add_handler(CommandHandler("save", self.cmd_save))
         application.add_handler(CommandHandler("discard", self.cmd_discard))
-        application.add_handler(MessageHandler(filters.PHOTO, self.handle_photo))
+        application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text))
 
     # ---------- plumbing ----------
@@ -120,7 +127,8 @@ class CoachBot:
         await self._reply(update, escape_html(
             f"Coach for {profile['name']} (goal: {profile['goal']}, user id '{self.user_id}').\n\n"
             "Just write or speak your mind — I log metrics, meals and workouts from plain text "
-            "(\"slept 7h, HRV 55\", \"2 eggs + simit for breakfast\", \"benched 80x5x3\").\n\n"
+            "(\"slept 7h, HRV 55\", \"2 eggs + simit for breakfast\", \"benched 80x5x3\"). "
+            "You can also send a photo of a product package or nutrition facts label!\n\n"
             "Commands:\n"
             "Yemek fotoğrafı gönder: /fix ile düzeltip /save ogle [YYYY-MM-DD] ile kaydedersin.\n"
             "/today — latest metrics, intake and how the day compares to baseline\n"
@@ -173,27 +181,81 @@ class CoachBot:
     async def handle_photo(self, update: Update, context) -> None:
         if not await self._authorized(update):
             return
-        photo = update.effective_message.photo[-1]
-        if photo.file_size is not None and photo.file_size > MAX_PHOTO_BYTES:
-            await self._reply(update, escape_html("Fotoğraf 5 MB'tan büyük; daha küçük bir fotoğraf gönder."))
+        message = update.effective_message
+        has_photo = bool(getattr(message, "photo", None))
+        has_doc = bool(getattr(message, "document", None))
+        caption = (getattr(message, "caption", None) or "").strip()
+
+        if has_photo and not caption:
+            # Plain meal photo without caption -> structured /photo-estimate flow (/fix + /save).
+            photo = message.photo[-1]
+            if photo.file_size is not None and photo.file_size > MAX_PHOTO_BYTES:
+                await self._reply(update, escape_html("Fotoğraf 5 MB'tan büyük; daha küçük bir fotoğraf gönder."))
+                return
+            await update.effective_chat.send_action(ChatAction.TYPING)
+            try:
+                file = await photo.get_file()
+                data = bytes(await file.download_as_bytearray())
+            except Exception as exc:
+                await self._reply(update, escape_html(f"Fotoğraf indirilemedi ({type(exc).__name__}); tekrar dene."))
+                return
+            estimate = await self._call(update, self.api.photo_estimate, self.user_id, data, "image/jpeg")
+            del data
+            if estimate is None:
+                return
+            if not estimate.get("items"):
+                self.pending_photo = None
+                await self._reply(update, escape_html("Fotoğrafta tanınabilir bir yemek bulamadım. Daha net bir fotoğraf dene veya yazarak anlat."))
+                return
+            self.pending_photo = {"items": estimate["items"], "uncertainty": estimate.get("uncertainty", "")}
+            await self._reply(update, escape_html(self._photo_summary(self.pending_photo)))
             return
+
+        # Photo with caption or image document -> multimodal /ask (reads nutrition labels / searches brand via Firecrawl).
+        if has_photo:
+            media = message.photo[-1]
+            mime = "image/jpeg"
+        elif has_doc:
+            media = message.document
+            mime = getattr(media, "mime_type", None) or "image/jpeg"
+        else:
+            await self._reply(update, escape_html("Could not read an image from this message."))
+            return
+
+        file_size = getattr(media, "file_size", None)
+        if file_size is not None and file_size > MAX_LABEL_PHOTO_BYTES:
+            await self._reply(update, escape_html("Image is too large (max 10 MB). Please send a smaller photo."))
+            return
+
         await update.effective_chat.send_action(ChatAction.TYPING)
         try:
-            file = await photo.get_file()
-            data = bytes(await file.download_as_bytearray())
+            tg_file = await media.get_file()
+            raw = bytes(await tg_file.download_as_bytearray())
         except Exception as exc:
-            await self._reply(update, escape_html(f"Fotoğraf indirilemedi ({type(exc).__name__}); tekrar dene."))
+            await self._reply(update, escape_html(f"Could not download photo: {type(exc).__name__}"))
             return
-        estimate = await self._call(update, self.api.photo_estimate, self.user_id, data, "image/jpeg")
-        del data
-        if estimate is None:
+
+        if len(raw) > MAX_LABEL_PHOTO_BYTES:
+            await self._reply(update, escape_html("Image is too large (max 10 MB). Please send a smaller photo."))
             return
-        if not estimate.get("items"):
-            self.pending_photo = None
-            await self._reply(update, escape_html("Fotoğrafta tanınabilir bir yemek bulamadım. Daha net bir fotoğraf dene veya yazarak anlat."))
+
+        data_url = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        if not caption:
+            question = DEFAULT_PHOTO_PROMPT
+        elif len(caption) < 3:
+            question = f"Bu ürün fotoğrafı: {caption}"
+        else:
+            question = caption[:2000]
+
+        result = await self._call(update, self.api.ask, self.user_id, question, images=[data_url])
+        if result is None:
             return
-        self.pending_photo = {"items": estimate["items"], "uncertainty": estimate.get("uncertainty", "")}
-        await self._reply(update, escape_html(self._photo_summary(self.pending_photo)))
+        text = result["answer"]
+        if result.get("sources"):
+            text += "\n\nSources: " + ", ".join(
+                f"[{s['protocol_id']}] {s['title']} ({s['score']:.2f})" for s in result["sources"]
+            )
+        await self._reply(update, escape_html(text))
 
     async def cmd_fix(self, update: Update, context) -> None:
         if not await self._authorized(update):

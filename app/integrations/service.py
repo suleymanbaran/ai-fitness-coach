@@ -16,6 +16,7 @@ from app.data_access.runs import sync_run
 from app.db.models import IntegrationAccount
 from app.integrations.common import IntegrationError, ReauthRequired, TokenCipher
 from app.integrations.fatsecret import FatSecretClient
+from app.integrations.firecrawl import FirecrawlClient
 from app.integrations.google_health import GoogleHealthClient, parse_runs
 
 Provider = Literal["google", "fatsecret"]
@@ -52,6 +53,7 @@ class Integrations:
     fatsecret: FatSecretClient | None
     public_api_url: str
     pending: PendingRequestTokens = field(default_factory=PendingRequestTokens)
+    firecrawl: FirecrawlClient | None = None
 
     def configured(self, provider: Provider) -> bool:
         return self.cipher is not None and getattr(self, provider) is not None
@@ -69,7 +71,18 @@ def build_integrations(settings: Settings) -> Integrations:
             settings.fatsecret_consumer_key, settings.fatsecret_consumer_secret, premier=settings.fatsecret_premier
         )
     cipher = TokenCipher(settings.token_encryption_key) if settings.token_encryption_key else None
-    return Integrations(cipher=cipher, google=google, fatsecret=fatsecret, public_api_url=api)
+    firecrawl = (
+        FirecrawlClient(
+            settings.firecrawl_api_key,
+            base_url=settings.firecrawl_base_url,
+            timeout=settings.firecrawl_timeout_seconds,
+        )
+        if settings.firecrawl_api_key
+        else None
+    )
+    return Integrations(
+        cipher=cipher, google=google, fatsecret=fatsecret, public_api_url=api, firecrawl=firecrawl
+    )
 
 
 def authorization_url(integrations: Integrations, provider: Provider, user_id: str) -> str:

@@ -1,24 +1,25 @@
 @import "tailwindcss";
 
-/* "Night training" theme: deep blue-black surfaces, electric lime→cyan gradients,
-   magenta→violet as the alert/energy accent. */
+/* Refined obsidian + athletic volt theme: deep neutral surfaces, crisp hairlines,
+   focused volt accents and subtle elevation. */
 @theme {
-  --color-night: #0b0f14;
-  --color-night-2: #121821;
-  --color-night-3: #1a222d;
-  --color-edge: #232c38;
-  --color-cloud: #eef2f6;
-  --color-mist: #a7b1bd;
-  --color-ash: #6b7580;
-  --color-lime: #a3e635;
-  --color-cyan: #22d3ee;
+  --color-night: #090a0d;
+  --color-night-2: #111318;
+  --color-night-3: #181b22;
+  --color-edge: rgba(255, 255, 255, 0.08);
+  --color-cloud: #f4f5f7;
+  --color-mist: #9aa0ae;
+  --color-ash: #636978;
+  --color-lime: #c8f542;
+  --color-cyan: #38bdf8;
   --color-magenta: #fb7185;
   --color-violet: #a78bfa;
-  --color-amber: #fbbf24;
-  --color-ember: #fb923c;
+  --color-amber: #f59e0b;
+  --color-ember: #f97316;
 
-  --font-sans: "Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-grotesk: "Space Grotesk", "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-grotesk: "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
@@ -33,44 +34,55 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-night);
+  background-color: var(--color-night);
+  background-image: radial-gradient(ellipse 80% 50% at 50% -15%, rgba(200, 245, 66, 0.055), transparent 65%);
+  background-attachment: fixed;
   color: var(--color-cloud);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Gradient utilities — the signature accents of the app. */
+/* Signature accent utilities. */
 .bg-grad-primary {
-  background-image: linear-gradient(100deg, #a3e635, #34d399 45%, #22d3ee);
+  background-image: linear-gradient(135deg, #c8f542 0%, #a3e635 100%);
 }
 .bg-grad-accent {
-  background-image: linear-gradient(100deg, #fb7185, #c084fc);
+  background-image: linear-gradient(135deg, #fb7185 0%, #f97316 100%);
 }
 .text-grad {
-  background-image: linear-gradient(100deg, #a3e635, #22d3ee);
+  background-image: linear-gradient(100deg, #f4f5f7 0%, #c8f542 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* Data is the hero: every table cell gets tabular figures. */
+.deck-card-shadow {
+  box-shadow:
+    0 24px 60px -16px rgba(0, 0, 0, 0.75),
+    0 1px 0 0 rgba(255, 255, 255, 0.07) inset;
+}
+
+/* Data is the hero: tabular figures across tables. */
 td,
 th {
   font-variant-numeric: tabular-nums;
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-lime);
+  outline: 2px solid rgba(200, 245, 66, 0.65);
   outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2c3540;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 ::-webkit-scrollbar-track {
   background: transparent;

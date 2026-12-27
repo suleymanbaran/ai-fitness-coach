@@ -117,9 +117,10 @@ class CoachClient:
         cache_key: str | None = None,
         json_schema: dict | None = None,
         schema_name: str = "result",
+        images: list[str] | None = None,
     ) -> LLMReply:
         model = self.models[tier]
-        items = self._input_items(stable, history, volatile)
+        items = self._input_items(stable, history, volatile, images=images)
         kwargs: dict = {
             "model": model,
             "reasoning": {"effort": effort},
@@ -174,7 +175,14 @@ class CoachClient:
             logger.warning("tool %s failed: %s", call.name, type(exc).__name__)
             return f"error: {exc}"
 
-    def _input_items(self, stable: str, history: list[dict], volatile: str) -> list[dict]:
+    def _input_items(
+        self,
+        stable: str,
+        history: list[dict],
+        volatile: str,
+        *,
+        images: list[str] | None = None,
+    ) -> list[dict]:
         stable_part: dict = {"type": "input_text", "text": stable}
         if (
             self.enable_caching
@@ -186,5 +194,8 @@ class CoachClient:
             # Replayed assistant turns use output_text; user turns use input_text.
             part_type = "output_text" if message["role"] == "assistant" else "input_text"
             items.append({"role": message["role"], "content": [{"type": part_type, "text": message["content"]}]})
-        items.append({"role": "user", "content": [{"type": "input_text", "text": volatile}]})
+        user_content: list[dict] = [{"type": "input_text", "text": volatile}]
+        for image_url in images or []:
+            user_content.append({"type": "input_image", "image_url": image_url, "detail": "high"})
+        items.append({"role": "user", "content": user_content})
         return items
