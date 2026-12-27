@@ -62,6 +62,17 @@ def escape_html(text: str) -> str:
     return html.escape(text, quote=False)
 
 
+def _with_reply_context(message, text: str) -> str:
+    """Prepend quoted Telegram reply_to_message text/caption so follow-ups keep context."""
+    reply = getattr(message, "reply_to_message", None)
+    if reply is None:
+        return text[:2000]
+    quoted = (getattr(reply, "text", None) or getattr(reply, "caption", None) or "").strip()
+    if not quoted:
+        return text[:2000]
+    return f"[Yanıtlanan mesaj: {quoted[:500]}]\n{text}"[:2000]
+
+
 class CoachBot:
     def __init__(self, api: CoachAPI, user_id: str, allowed_chat_id: int | None) -> None:
         self.api = api
@@ -144,11 +155,15 @@ class CoachBot:
     async def handle_text(self, update: Update, context) -> None:
         if not await self._authorized(update):
             return
-        question = (update.effective_message.text or "").strip()
+        raw_question = (update.effective_message.text or "").strip()
+        if not raw_question:
+            await self._reply(update, escape_html("Tell me a bit more — what would you like to know or log?"))
+            return
+        question = _with_reply_context(update.effective_message, raw_question)
         if len(question) < 3:
             await self._reply(update, escape_html("Tell me a bit more — what would you like to know or log?"))
             return
-        result = await self._call(update, self.api.ask, self.user_id, question[:2000])
+        result = await self._call(update, self.api.ask, self.user_id, question)
         if result is None:
             return
         text = result["answer"]
@@ -246,6 +261,7 @@ class CoachBot:
             question = f"Bu ürün fotoğrafı: {caption}"
         else:
             question = caption[:2000]
+        question = _with_reply_context(message, question)
 
         result = await self._call(update, self.api.ask, self.user_id, question, images=[data_url])
         if result is None:

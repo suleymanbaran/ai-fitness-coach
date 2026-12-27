@@ -70,6 +70,16 @@ def test_ask_persists_history_and_shares_it_across_channels(fakes):
     assert fakes.client.get("/users/nobody/messages").status_code == 404
 
 
+def test_chat_history_turns_fetches_full_pairs(fakes):
+    # Default chat_history_turns=8 must replay up to 16 messages (8 full user+assistant turns), not 8 messages.
+    for i in range(6):
+        fakes.client.post("/ask", json={"user_id": "u1", "question": f"Turn {i} question"})
+    # The 6th call (index 10 counting extraction calls) should see all 5 prior turns = 10 messages.
+    ask_calls = [c for c in fakes.coach.calls if c.kwargs.get("json_schema") is None]
+    assert len(ask_calls[-1].history) == 10
+    assert ask_calls[-1].history[0] == {"role": "user", "content": "Turn 0 question"}
+
+
 def test_llm_usage_is_recorded(fakes):
     fakes.client.post("/ask", json={"user_id": "u1", "question": "Should I train today?"})
 

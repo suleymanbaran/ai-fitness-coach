@@ -534,3 +534,27 @@ def test_handle_photo_variants():
     run(bot5.handle_photo(SimpleNamespace(effective_message=msg5, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
     assert api5.calls == []
     assert "too large" in msg5.replies[0]
+
+
+def test_reply_to_message_prepends_quoted_context_and_allows_short_followups():
+    api = FakeAPI()
+    bot = CoachBot(api, "me", allowed_chat_id=42)
+    update, message = make_update(text="ok")
+    update.effective_message.reply_to_message = SimpleNamespace(
+        text="Fellas Hi Pro 45 g: 165 kcal, 15 g protein. Öğlene kaydedeyim mi?",
+        caption=None,
+    )
+    run(bot.handle_text(update, SimpleNamespace(args=[])))
+    assert api.calls[0][0] == "ask"
+    sent = api.calls[0][1][1]
+    assert sent.startswith("[Yanıtlanan mesaj: Fellas Hi Pro 45 g:")
+    assert sent.endswith("\nok")
+    assert message.replies
+
+    # Reply to a photo caption works the same way.
+    api2 = FakeAPI()
+    bot2 = CoachBot(api2, "me", allowed_chat_id=42)
+    update2, _ = make_update(text="45 gr dedim")
+    update2.effective_message.reply_to_message = SimpleNamespace(text=None, caption="Bu protein barı ekle")
+    run(bot2.handle_text(update2, SimpleNamespace(args=[])))
+    assert api2.calls[0][1][1] == "[Yanıtlanan mesaj: Bu protein barı ekle]\n45 gr dedim"

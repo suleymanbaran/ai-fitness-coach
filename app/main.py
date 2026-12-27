@@ -253,7 +253,7 @@ def ask(
         raise HTTPException(status_code=503, detail="Knowledge base is empty. Run: python -m scripts.ingest")
 
     memories = list_prefix_memories(db, payload.user_id, settings.memory_max_entries)
-    history = recent_history(db, payload.user_id, settings.chat_history_turns)
+    history = recent_history(db, payload.user_id, settings.chat_history_turns * 2)
     try:
         query_vector = embedder.embed_one(payload.question)
         chunks = store.search(query_vector, top_k=settings.rag_top_k, category=payload.category)
@@ -489,6 +489,20 @@ async def photo_meal(
         logger.warning("photo analysis failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Photo analysis failed; try again.") from exc
     record_llm_call(db, user_id, reply.usage, tier="fast", purpose="photo")
+    if estimate.items:
+        lines = [
+            f"{it.name} ({it.grams:g} g, ~{it.kcal:.0f} kcal"
+            + (f", P {it.protein_g:.0f}g" if it.protein_g is not None else "")
+            + (f", K {it.carbs_g:.0f}g" if it.carbs_g is not None else "")
+            + (f", Y {it.fat_g:.0f}g" if it.fat_g is not None else "")
+            + ")"
+            for it in estimate.items
+        ]
+        summary = "Fotoğraf tahmini: " + "; ".join(lines)
+        if estimate.uncertainty:
+            summary += f" | Belirsizlik: {estimate.uncertainty}"
+        append_message(db, user_id, "telegram", "user", "[Photo] Yemek fotoğrafı")
+        append_message(db, user_id, "telegram", "assistant", summary)
     db.commit()
     return estimate
 
