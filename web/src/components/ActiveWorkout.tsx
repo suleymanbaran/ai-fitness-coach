@@ -267,50 +267,50 @@ function PeekCard({
             }
           : undefined
       }
-      className={`flex h-full flex-col justify-between rounded-[26px] border p-5 transition-all select-none ${
+      className={`flex h-full flex-col justify-between rounded-[24px] border p-3.5 sm:rounded-[26px] sm:p-5 transition-all select-none ${
         isGhost
           ? "border-white/[0.05] bg-night-3/40 opacity-40"
           : clickable
-            ? "cursor-pointer border-white/[0.12] bg-night-3/85 opacity-85 hover:border-lime/40 hover:opacity-100 deck-card-shadow"
-            : "border-white/[0.08] bg-night-3/75 opacity-80 deck-card-shadow"
+            ? "cursor-pointer border-white/[0.12] bg-night-3/85 opacity-90 hover:border-lime/40 hover:opacity-100 deck-card-shadow"
+            : "border-white/[0.08] bg-night-3/75 opacity-85 deck-card-shadow"
       }`}
     >
       <div>
-        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] ${pillClasses}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] sm:px-2.5 sm:text-[10px] font-bold uppercase tracking-[0.1em] ${pillClasses}`}>
           {label}
         </span>
 
         {tone === "summary" ? (
-          <div className="mt-6">
-            <CheckCircle2 className="h-9 w-9 text-lime/80" />
-            <h4 className="font-grotesk mt-3 text-xl font-bold leading-tight text-cloud">
+          <div className="mt-4 sm:mt-6">
+            <CheckCircle2 className="h-7 w-7 sm:h-9 sm:w-9 text-lime/80" />
+            <h4 className="font-grotesk mt-2.5 text-base sm:mt-3 sm:text-xl font-bold leading-tight text-cloud">
               Workout Complete
             </h4>
-            <p className="mt-1.5 text-xs text-mist">
-              Review total volume, duration, average RIR, and save to your log.
+            <p className="mt-1.5 text-[11px] sm:text-xs text-mist">
+              Review total volume, duration, average RIR, and save.
             </p>
           </div>
         ) : (
-          <div className="mt-5">
-            <h4 className="font-grotesk text-xl font-bold leading-tight tracking-tight text-cloud line-clamp-2">
+          <div className="mt-3.5 sm:mt-5">
+            <h4 className="font-grotesk text-base sm:text-xl font-bold leading-tight tracking-tight text-cloud line-clamp-2">
               {exerciseName}
             </h4>
             {setLabel && (
-              <p className="mt-1.5 text-xs font-medium text-mist">{setLabel}</p>
+              <p className="mt-1 text-[11px] sm:mt-1.5 sm:text-xs font-medium text-mist">{setLabel}</p>
             )}
-            <div className="mt-4 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1 sm:mt-4 sm:gap-1.5">
               {targetReps && (
-                <span className="rounded-lg border border-white/[0.07] bg-night-2/80 px-2.5 py-1 font-mono text-xs text-cloud">
+                <span className="rounded-lg border border-white/[0.07] bg-night-2/80 px-2 py-0.5 font-mono text-[10px] sm:px-2.5 sm:py-1 sm:text-xs text-cloud">
                   {targetReps} reps
                 </span>
               )}
               {weight && (
-                <span className="rounded-lg border border-white/[0.07] bg-night-2/80 px-2.5 py-1 font-mono text-xs text-lime">
+                <span className="rounded-lg border border-white/[0.07] bg-night-2/80 px-2 py-0.5 font-mono text-[10px] sm:px-2.5 sm:py-1 sm:text-xs text-lime">
                   {weight} kg
                 </span>
               )}
               {rpeTarget && (
-                <span className="rounded-lg border border-white/[0.07] bg-night-2/80 px-2.5 py-1 font-mono text-xs text-mist">
+                <span className="hidden rounded-lg border border-white/[0.07] bg-night-2/80 px-2.5 py-1 font-mono text-xs text-mist sm:inline-flex">
                   RPE {rpeTarget}
                 </span>
               )}
@@ -320,9 +320,9 @@ function PeekCard({
       </div>
 
       {!isGhost && (
-        <div className="mt-6 flex items-center gap-1.5 text-xs font-medium text-ash">
-          <span>{clickable ? "Click to advance" : "Up next in deck"}</span>
-          <ArrowRight className="h-3.5 w-3.5" />
+        <div className="mt-4 flex items-center gap-1 text-[11px] sm:mt-6 sm:gap-1.5 sm:text-xs font-medium text-ash">
+          <span>{clickable ? "Tap to advance" : "Up next"}</span>
+          <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
         </div>
       )}
     </div>
@@ -338,6 +338,7 @@ export default function ActiveWorkout({
   autoStart,
   onSaved,
   onTemplateCreated,
+  onActiveChange,
 }: {
   userId: string;
   todaySession: TodaySession | null;
@@ -347,6 +348,7 @@ export default function ActiveWorkout({
   autoStart?: AutoStartIntent | null;
   onSaved: () => void;
   onTemplateCreated?: () => void;
+  onActiveChange?: (active: boolean) => void;
 }) {
   const [draft, setDraft] = useState<ActiveWorkoutDraft | null>(() => loadWorkoutDraft(userId));
   const [resumedBanner, setResumedBanner] = useState<boolean>(() => Boolean(loadWorkoutDraft(userId)));
@@ -385,7 +387,8 @@ export default function ActiveWorkout({
   // Keep draftRef in sync for synchronous Safari pagehide/visibility flushes.
   useEffect(() => {
     draftRef.current = draft;
-  }, [draft]);
+    onActiveChange?.(Boolean(draft && draft.phase !== "idle"));
+  }, [draft, onActiveChange]);
 
   // Persist changes only for the user whose draft is currently loaded (avoids overwriting another user's draft).
   useEffect(() => {
@@ -929,7 +932,8 @@ export default function ActiveWorkout({
     pointerIdRef.current = null;
     setDragging(false);
 
-    if (finalDx <= -SWIPE_THRESHOLD) {
+    const threshold = window.innerWidth < 640 ? 78 : SWIPE_THRESHOLD;
+    if (finalDx <= -threshold) {
       if (draft?.phase === "lifting") {
         animateAndRun("left", completeCurrentSet);
       } else if (draft?.phase === "resting") {
@@ -937,7 +941,7 @@ export default function ActiveWorkout({
       }
       return;
     }
-    if (finalDx >= SWIPE_THRESHOLD && draft?.phase === "lifting") {
+    if (finalDx >= threshold && draft?.phase === "lifting") {
       animateAndRun("right", skipCurrentSet);
       return;
     }
@@ -1649,25 +1653,25 @@ export default function ActiveWorkout({
   return (
     <section className="mb-6">
       {/* Top compact HUD */}
-      <div className="mb-3 rounded-2xl border border-white/[0.08] bg-night-2/95 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="h-2 w-2 rounded-full bg-lime shadow-[0_0_8px_rgba(200,245,66,0.9)]" />
-            <span className="font-grotesk text-base font-bold text-cloud">{draft.sessionName}</span>
+      <div className="mb-2 rounded-2xl border border-white/[0.08] bg-night-2/95 px-3 py-2.5 sm:mb-3 sm:px-4 sm:py-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-lime shadow-[0_0_8px_rgba(200,245,66,0.9)]" />
+            <span className="font-grotesk truncate text-sm font-bold text-cloud sm:text-base">{draft.sessionName}</span>
             <Badge tone={draft.phase === "resting" ? "amber" : "lime"}>
               {draft.phase === "resting" ? "Rest" : "Active"}
             </Badge>
             {resumedBanner && (
-              <span className="inline-flex items-center rounded-full border border-cyan/30 bg-cyan/10 px-2.5 py-0.5 text-[10px] font-medium text-cyan">
+              <span className="hidden items-center rounded-full border border-cyan/30 bg-cyan/10 px-2 py-0.5 text-[10px] font-medium text-cyan sm:inline-flex">
                 Resumed from where you left off
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3 text-xs text-mist">
+          <div className="flex shrink-0 items-center gap-2 text-xs text-mist sm:gap-3">
             <span className="flex items-center gap-1 font-mono tabular-nums text-cloud">
               <Clock className="h-3.5 w-3.5 text-lime" /> {formatClock(elapsedSec)}
             </span>
-            <span className="font-mono tabular-nums">
+            <span className="hidden font-mono tabular-nums sm:inline">
               {summaryStats.doneSets}/{summaryStats.totalSets} sets
             </span>
             <button
@@ -1696,7 +1700,7 @@ export default function ActiveWorkout({
             </button>
           </div>
         </div>
-        <div className="mt-3 flex items-end gap-1.5">
+        <div className="mt-2 flex items-end gap-1 sm:mt-3 sm:gap-1.5">
           {draft.exercises.map((item, i) => {
             const total = Math.max(1, item.sets.length);
             const doneCount = item.sets.filter((s) => s.done).length;
@@ -1749,8 +1753,8 @@ export default function ActiveWorkout({
         </div>
       </div>
 
-      {/* Horizontal Card Stack Stage */}
-      <div className="relative overflow-hidden py-3">
+      {/* Horizontal Card Stack Stage (full-bleed on mobile so the peeking card sits cleanly on the right edge) */}
+      <div className="relative -mx-4 overflow-hidden px-3 py-2 sm:mx-0 sm:px-0 sm:py-3">
         <div className="flex items-stretch">
           {/* HERO CARD (LEFT / CENTER) */}
           <div
@@ -1764,7 +1768,7 @@ export default function ActiveWorkout({
               transition: heroTransition,
               touchAction: "pan-y",
             }}
-            className={`relative z-20 w-[84%] shrink-0 sm:w-[70%] lg:w-[62%] max-w-[560px] rounded-[26px] border border-white/[0.11] bg-night-2 p-5 sm:p-6 deck-card-shadow ${
+            className={`relative z-20 w-[80%] shrink-0 sm:w-[70%] lg:w-[62%] max-w-[540px] rounded-[24px] border border-white/[0.11] bg-night-2 p-4 sm:rounded-[26px] sm:p-6 deck-card-shadow ${
               dragging ? "cursor-grabbing" : "cursor-grab"
             }`}
           >
@@ -1890,11 +1894,11 @@ export default function ActiveWorkout({
                         <span className="text-xs text-ash">· RPE {ex.rpe_target}</span>
                       )}
                     </div>
-                    <h3 className="font-grotesk mt-2.5 text-2xl sm:text-[28px] font-bold leading-tight tracking-tight text-cloud">
+                    <h3 className="font-grotesk mt-2 text-xl font-bold leading-tight tracking-tight text-cloud sm:mt-2.5 sm:text-[28px]">
                       {ex.name}
                     </h3>
                     {ex.weight_guidance && (
-                      <p className="mt-1 text-xs text-ash">{ex.weight_guidance}</p>
+                      <p className="mt-0.5 text-[11px] text-ash sm:mt-1 sm:text-xs line-clamp-1">{ex.weight_guidance}</p>
                     )}
                   </div>
 
@@ -2053,15 +2057,15 @@ export default function ActiveWorkout({
                   </div>
                 )}
 
-                {/* Weight & Reps steppers */}
-                <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-2xl border border-white/[0.07] bg-night-3/65 p-3">
-                    <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.1em] text-ash">
+                {/* Weight & Reps steppers — side-by-side even on mobile to keep the full card above the fold */}
+                <div className="mt-3.5 grid grid-cols-2 gap-2 sm:mt-5 sm:gap-3">
+                  <div className="rounded-2xl border border-white/[0.07] bg-night-3/65 p-2.5 sm:p-3">
+                    <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-ash sm:mb-2">
                       Weight (kg)
                     </label>
-                    <div className="flex items-center gap-1.5">
-                      <Button type="button" className="px-2.5 py-2.5" onClick={() => stepWeight(-2.5)}>
-                        <Minus className="h-4 w-4" />
+                    <div className="flex items-center gap-1 sm:gap-1.5">
+                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepWeight(-2.5)}>
+                        <Minus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </Button>
                       <Input
                         type="number"
@@ -2071,21 +2075,21 @@ export default function ActiveWorkout({
                         placeholder="0"
                         value={currentSet.weight_kg}
                         onChange={(e) => patchActiveSet(draft.exerciseIdx, draft.setIdx, { weight_kg: e.target.value })}
-                        className="border-transparent bg-transparent text-center font-grotesk text-2xl font-bold tabular-nums focus:border-lime/40"
+                        className="border-transparent bg-transparent px-1 text-center font-grotesk text-xl font-bold tabular-nums focus:border-lime/40 sm:text-2xl"
                       />
-                      <Button type="button" className="px-2.5 py-2.5" onClick={() => stepWeight(2.5)}>
-                        <Plus className="h-4 w-4" />
+                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepWeight(2.5)}>
+                        <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </Button>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-white/[0.07] bg-night-3/65 p-3">
-                    <label className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.1em] text-ash">
+                  <div className="rounded-2xl border border-white/[0.07] bg-night-3/65 p-2.5 sm:p-3">
+                    <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-ash sm:mb-2">
                       Reps
                     </label>
-                    <div className="flex items-center gap-1.5">
-                      <Button type="button" className="px-2.5 py-2.5" onClick={() => stepReps(-1)}>
-                        <Minus className="h-4 w-4" />
+                    <div className="flex items-center gap-1 sm:gap-1.5">
+                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepReps(-1)}>
+                        <Minus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </Button>
                       <Input
                         type="number"
@@ -2094,18 +2098,18 @@ export default function ActiveWorkout({
                         placeholder="0"
                         value={currentSet.reps}
                         onChange={(e) => patchActiveSet(draft.exerciseIdx, draft.setIdx, { reps: e.target.value })}
-                        className="border-transparent bg-transparent text-center font-grotesk text-2xl font-bold tabular-nums focus:border-lime/40"
+                        className="border-transparent bg-transparent px-1 text-center font-grotesk text-xl font-bold tabular-nums focus:border-lime/40 sm:text-2xl"
                       />
-                      <Button type="button" className="px-2.5 py-2.5" onClick={() => stepReps(1)}>
-                        <Plus className="h-4 w-4" />
+                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepReps(1)}>
+                        <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </Button>
                     </div>
                   </div>
                 </div>
 
                 {/* RIR quick-select pills */}
-                <div className="mt-4">
-                  <div className="mb-2 flex items-baseline justify-between">
+                <div className="mt-3 sm:mt-4">
+                  <div className="mb-1.5 flex items-baseline justify-between sm:mb-2">
                     <label className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ash">
                       RIR · Reps in Reserve
                     </label>
@@ -2127,7 +2131,7 @@ export default function ActiveWorkout({
                               rir: selected ? "" : String(val),
                             })
                           }
-                          className={`rounded-xl border py-2 font-mono text-sm font-bold tabular-nums transition-all active:scale-95 ${rirPillStyle(val, selected)}`}
+                          className={`rounded-xl border py-1.5 font-mono text-sm font-bold tabular-nums transition-all active:scale-95 sm:py-2 ${rirPillStyle(val, selected)}`}
                         >
                           {val === 5 ? "5+" : val}
                         </button>
@@ -2138,7 +2142,7 @@ export default function ActiveWorkout({
 
                 {/* Rest chips */}
                 {hasMoreOpen && (
-                  <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:mt-4">
                     <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-ash">
                       Rest
                     </span>
@@ -2163,12 +2167,12 @@ export default function ActiveWorkout({
                 )}
 
                 {/* 1-click PC navigation buttons + primary CTA */}
-                <div className="mt-5 flex items-stretch gap-2">
+                <div className="mt-4 flex items-stretch gap-2 sm:mt-5">
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() => animateAndRun("right", skipCurrentSet)}
-                    className="flex shrink-0 items-center justify-center gap-1 px-3.5 py-3 text-xs font-semibold text-mist hover:text-magenta"
+                    className="flex shrink-0 items-center justify-center gap-1 px-3 py-2.5 text-xs font-semibold text-mist hover:text-magenta sm:px-3.5 sm:py-3"
                     title="Skip current set (←)"
                   >
                     <ChevronLeft className="h-4 w-4" />
@@ -2178,22 +2182,26 @@ export default function ActiveWorkout({
                     type="button"
                     variant="primary"
                     onClick={() => animateAndRun("left", completeCurrentSet)}
-                    className="flex flex-1 items-center justify-center gap-2 py-3 text-base"
+                    className="flex flex-1 items-center justify-center gap-1.5 py-2.5 text-sm sm:gap-2 sm:py-3 sm:text-base"
                     title="Complete set & advance (→)"
                   >
                     {hasMoreOpen ? (
                       <>
-                        Complete Set &amp; Rest ({ex.default_rest_sec}s) <ChevronRight className="h-5 w-5" />
+                        <span className="sm:hidden">Done · {ex.default_rest_sec}s</span>
+                        <span className="hidden sm:inline">Complete Set &amp; Rest ({ex.default_rest_sec}s)</span>
+                        <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
                       </>
                     ) : (
                       <>
-                        Complete Final Set <CheckCircle2 className="h-5 w-5" />
+                        <span className="sm:hidden">Finish Set</span>
+                        <span className="hidden sm:inline">Complete Final Set</span>
+                        <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5" />
                       </>
                     )}
                   </Button>
                 </div>
 
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ash">
+                <div className="mt-2.5 hidden flex-wrap items-center justify-between gap-2 text-[11px] text-ash sm:flex">
                   <span>
                     <kbd className="rounded border border-white/[0.12] bg-night-3 px-1.5 py-0.5 font-mono text-[10px] text-mist">←</kbd>{" "}
                     skip set
@@ -2208,7 +2216,7 @@ export default function ActiveWorkout({
           </div>
 
           {/* RIGHT PEEKING NEXT CARD */}
-          <div className="z-10 ml-3 w-[68%] shrink-0 sm:w-[46%] lg:w-[36%] max-w-[360px] origin-left scale-[0.94] rotate-[1.6deg] py-2 transition-transform duration-300">
+          <div className="z-10 ml-2.5 w-[64%] shrink-0 sm:ml-3 sm:w-[46%] lg:w-[36%] max-w-[360px] origin-left scale-[0.94] rotate-[1.4deg] py-1.5 transition-transform duration-300 sm:py-2 sm:rotate-[1.6deg]">
             {upcomingRef && upcomingEx && upcomingSet ? (
               <PeekCard
                 depth={1}

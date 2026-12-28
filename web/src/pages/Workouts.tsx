@@ -1,8 +1,8 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BookmarkPlus, ChevronDown, ChevronUp, Dumbbell, Pencil, Play, Trash2, X } from "lucide-react";
-import { api, PlannedExercise, Workout, WorkoutTemplate } from "../api";
+import { BookmarkPlus, ChevronDown, ChevronUp, Dumbbell, FileUp, Pencil, Play, Trash2, X } from "lucide-react";
+import { api, PlannedExercise, Program, Workout, WorkoutTemplate } from "../api";
 import { useFetch, todayISO } from "../hooks";
 import ActiveWorkout, { AutoStartIntent } from "../components/ActiveWorkout";
 import { Badge, Button, Card, CHART, Empty, ErrorNote, Input, PageHeader, Select, Spinner, Stat } from "../components/ui";
@@ -832,23 +832,70 @@ function TemplatesCard({
   userId,
   names,
   templates,
+  activeTraining,
   onReload,
+  onProgramImported,
   onStartTemplate,
 }: {
   userId: string;
   names: string[];
   templates: WorkoutTemplate[];
+  activeTraining: Program | null;
   onReload: () => void;
+  onProgramImported: () => void;
   onStartTemplate: (t: WorkoutTemplate) => void;
 }) {
   const [editing, setEditing] = useState<boolean>(false);
   const [name, setName] = useState("");
   const [rows, setRows] = useState<TemplateRowDraft[]>([emptyTemplateRow()]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const seed = async () => {
     await api.seedWorkoutTemplates(userId);
     onReload();
+  };
+
+  const fromActivePlan = async () => {
+    if (!activeTraining) return;
+    setError("");
+    setNotice("");
+    setImporting(true);
+    try {
+      const created = await api.createTemplatesFromProgram(userId, activeTraining.id);
+      setNotice(
+        created.length
+          ? `Created/updated: ${created.map((t) => t.name).join(", ")}`
+          : "No workout days with exercises found in active plan."
+      );
+      onReload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not extract templates");
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handlePdfPick = async (file: File | null) => {
+    if (!file) return;
+    setError("");
+    setNotice("");
+    setImporting(true);
+    try {
+      const res = await api.importProgramPdf(userId, file, { activate: true, createTemplates: true });
+      setNotice(
+        `Imported "${res.program.name}" — templates: ${res.templates.map((t) => t.name).join(", ") || "none"}`
+      );
+      onReload();
+      onProgramImported();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PDF import failed");
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   };
 
   const openNew = () => {
@@ -906,7 +953,33 @@ function TemplatesCard({
     <Card
       title="Templates"
       action={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => void handlePdfPick(e.target.files?.[0] ?? null)}
+          />
+          <Button
+            type="button"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1 text-xs"
+          >
+            <FileUp className="h-3.5 w-3.5 text-lime" />
+            {importing ? "Importing..." : "Import PDF"}
+          </Button>
+          {activeTraining && (
+            <Button
+              type="button"
+              disabled={importing}
+              onClick={() => void fromActivePlan()}
+              className="text-xs"
+            >
+              From active plan
+            </Button>
+          )}
           <Button type="button" onClick={() => void seed()} className="text-xs">
             Load starters
           </Button>
@@ -917,6 +990,8 @@ function TemplatesCard({
         </div>
       }
     >
+      {notice && <p className="mb-3 text-xs font-medium text-lime">{notice}</p>}
+      {!editing && error && <p className="mb-3 text-xs text-magenta">{error}</p>}
       {editing && (
         <form onSubmit={save} className="mb-4 space-y-3 rounded-2xl border border-white/[0.08] bg-night-3/70 p-4">
           <datalist id="template-exercise-names">
@@ -1128,6 +1203,7 @@ export default function Workouts({ userId }: { userId: string }) {
   const templates = useFetch(() => api.workoutTemplates(userId), [userId]);
   const programs = useFetch(() => api.programs(userId, "active"), [userId]);
   const [templateIntent, setTemplateIntent] = useState<AutoStartIntent | null>(null);
+  const [sessionActive, setSessionActive] = useState(false);
 
   const activeTraining = (programs.data ?? []).find((p) => p.kind === "training") ?? null;
 
@@ -1182,10 +1258,12 @@ export default function Workouts({ userId }: { userId: string }) {
 
   return (
     <div>
-      <PageHeader
-        title="Workouts"
-        subtitle="Swipe through sets, track RIR & rest automatically, and watch your strength curve."
-      />
+      <div className={sessionActive ? "hidden md:block" : ""}>
+        <PageHeader
+          title="Workouts"
+          subtitle="Swipe through sets, track RIR & rest automatically, and watch your strength curve."
+        />
+      </div>
 
       <ActiveWorkout
         userId={userId}
@@ -1194,6 +1272,7 @@ export default function Workouts({ userId }: { userId: string }) {
         templates={templates.data ?? []}
         exerciseNames={names.data ?? []}
         autoStart={effectiveAutoStart}
+        onActiveChange={setSessionActive}
         onTemplateCreated={templates.reload}
         onSaved={() => {
           workouts.reload();
@@ -1219,7 +1298,13 @@ export default function Workouts({ userId }: { userId: string }) {
           userId={userId}
           names={names.data ?? []}
           templates={templates.data ?? []}
+          activeTraining={activeTraining}
           onReload={templates.reload}
+          onProgramImported={() => {
+            programs.reload();
+            session.reload();
+            templates.reload();
+          }}
           onStartTemplate={(t) =>
             setTemplateIntent({
               key: `tpl:${t.id}:${Date.now()}`,

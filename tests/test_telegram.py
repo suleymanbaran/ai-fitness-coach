@@ -194,6 +194,13 @@ class FakeAPI:
     def forget_memory(self, user_id, kind, key):
         self._record("forget_memory", user_id, kind, key)
 
+    def import_program_pdf(self, user_id, data, filename="program.pdf", activate=True, create_templates=True):
+        self._record("import_program_pdf", user_id, data, filename, activate=activate, create_templates=create_templates)
+        return {
+            "program": self.program_result,
+            "templates": [{"name": "Push"}, {"name": "Pull"}, {"name": "Legs"}],
+        }
+
 
 class FakeMessage:
     def __init__(self, text=""):
@@ -558,3 +565,46 @@ def test_reply_to_message_prepends_quoted_context_and_allows_short_followups():
     update2.effective_message.reply_to_message = SimpleNamespace(text=None, caption="Bu protein barı ekle")
     run(bot2.handle_text(update2, SimpleNamespace(args=[])))
     assert api2.calls[0][1][1] == "[Yanıtlanan mesaj: Bu protein barı ekle]\n45 gr dedim"
+
+
+def test_api_import_program_pdf_request_shape():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["ct"] = request.headers.get("Content-Type")
+        seen["path"] = request.url.path
+        seen["params"] = dict(request.url.params)
+        seen["body"] = request.content
+        return httpx.Response(200, json={"program": {"id": 1, "name": "PPL", "version": 1, "summary": "s"}, "templates": []})
+
+    api = make_api(handler)
+    api.import_program_pdf("me", b"%PDF-1.4", filename="ppl.pdf")
+    assert seen["ct"] == "application/pdf"
+    assert seen["path"] == "/users/me/programs/import-pdf"
+    assert seen["params"] == {"filename": "ppl.pdf", "activate": "true", "create_templates": "true"}
+    assert seen["body"] == b"%PDF-1.4"
+
+
+def test_handle_pdf_imports_and_reports_templates():
+    api = FakeAPI()
+    bot = CoachBot(api, "me", allowed_chat_id=42)
+    doc = _FakeMedia(b"%PDF-1.4 data", mime_type="application/pdf")
+    doc.file_name = "ppl.pdf"
+    msg = FakeMessage()
+    msg.document = doc
+    run(bot.handle_pdf(SimpleNamespace(effective_message=msg, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert api.calls[0][0] == "import_program_pdf"
+    assert api.calls[0][1] == ("me", b"%PDF-1.4 data", "ppl.pdf")
+    reply = msg.replies[0]
+    assert "4-Day Strength" in reply
+    assert "Push, Pull, Legs" in reply
+
+    # Reject >15 MB PDF
+    api2 = FakeAPI()
+    bot2 = CoachBot(api2, "me", allowed_chat_id=42)
+    big_doc = _FakeMedia(b"x", file_size=16 * 1024 * 1024, mime_type="application/pdf")
+    msg2 = FakeMessage()
+    msg2.document = big_doc
+    run(bot2.handle_pdf(SimpleNamespace(effective_message=msg2, effective_chat=FakeChat(42)), SimpleNamespace(args=[])))
+    assert api2.calls == []
+    assert "15 MB" in msg2.replies[0]

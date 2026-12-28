@@ -118,9 +118,10 @@ class CoachClient:
         json_schema: dict | None = None,
         schema_name: str = "result",
         images: list[str] | None = None,
+        files: list[dict] | None = None,
     ) -> LLMReply:
         model = self.models[tier]
-        items = self._input_items(stable, history, volatile, images=images)
+        items = self._input_items(stable, history, volatile, images=images, files=files)
         kwargs: dict = {
             "model": model,
             "reasoning": {"effort": effort},
@@ -182,6 +183,7 @@ class CoachClient:
         volatile: str,
         *,
         images: list[str] | None = None,
+        files: list[dict] | None = None,
     ) -> list[dict]:
         stable_part: dict = {"type": "input_text", "text": stable}
         if (
@@ -194,7 +196,16 @@ class CoachClient:
             # Replayed assistant turns use output_text; user turns use input_text.
             part_type = "output_text" if message["role"] == "assistant" else "input_text"
             items.append({"role": message["role"], "content": [{"type": part_type, "text": message["content"]}]})
-        user_content: list[dict] = [{"type": "input_text", "text": volatile}]
+        user_content: list[dict] = []
+        for file_item in files or []:
+            user_content.append(
+                {
+                    "type": "input_file",
+                    "filename": file_item["filename"],
+                    "file_data": file_item["file_data"],
+                }
+            )
+        user_content.append({"type": "input_text", "text": volatile})
         for image_url in images or []:
             user_content.append({"type": "input_image", "image_url": image_url, "detail": "high"})
         items.append({"role": "user", "content": user_content})

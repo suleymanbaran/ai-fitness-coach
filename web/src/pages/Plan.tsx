@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarDays, Flame, Footprints, HeartPulse, MessageCircle, Play } from "lucide-react";
+import { CalendarDays, FileUp, Flame, Footprints, HeartPulse, MessageCircle, Play } from "lucide-react";
 import { api, EnergyInputs, Program } from "../api";
 import { useFetch } from "../hooks";
 import { STEP_GOAL, dayKind, GridDay } from "../planDays";
@@ -115,6 +115,11 @@ export default function Plan({ userId }: { userId: string }) {
   const [feedback, setFeedback] = useState("");
   const [reviseKind, setReviseKind] = useState("training");
   const [reviewText, setReviewText] = useState("");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfCreateTemplates, setPdfCreateTemplates] = useState(true);
+  const [pdfMessage, setPdfMessage] = useState("");
+  const [pdfTemplates, setPdfTemplates] = useState<string[]>([]);
+  const [templateMsg, setTemplateMsg] = useState("");
   const [brief, setBrief] = useState("");
   const [equation, setEquation] = useState("");
   const [activity, setActivity] = useState("");
@@ -202,6 +207,47 @@ export default function Plan({ userId }: { userId: string }) {
     }
   };
 
+  const importPdf = async () => {
+    if (!pdfFile) return;
+    setBusy(true);
+    setError("");
+    setPdfMessage("");
+    setPdfTemplates([]);
+    try {
+      const res = await api.importProgramPdf(userId, pdfFile, {
+        activate: true,
+        createTemplates: pdfCreateTemplates,
+      });
+      setPdfFile(null);
+      setPdfMessage(`Imported "${res.program.name}" (v${res.program.version}) — active now.`);
+      setPdfTemplates(res.templates.map((t) => t.name));
+      programs.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PDF import failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const generateTemplates = async () => {
+    if (!activeTraining) return;
+    setBusy(true);
+    setError("");
+    setTemplateMsg("");
+    try {
+      const created = await api.createTemplatesFromProgram(userId, activeTraining.id);
+      setTemplateMsg(
+        created.length
+          ? `Templates ready: ${created.map((t) => t.name).join(", ")}`
+          : "No workout days with exercises found in this plan."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create templates");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader title="Weekly plan" subtitle="One plan covering training, cardio and nutrition — revised whenever life gets in the way." />
@@ -246,16 +292,71 @@ export default function Plan({ userId }: { userId: string }) {
         </div>
       </Card>
 
+      <Card title="Import program from PDF" className="mb-4">
+        <div className="space-y-3">
+          <p className="text-sm text-mist">
+            Upload a training program PDF — days, exercises, sets, reps and rest guidance are extracted
+            automatically, and Push / Pull / Legs / Upper workout templates are created for the card deck.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/[0.1] bg-night-3 px-3.5 py-2 text-sm text-cloud transition-colors hover:border-lime/40">
+              <FileUp className="h-4 w-4 text-lime" />
+              <span>{pdfFile ? pdfFile.name : "Choose PDF"}</span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => setPdfFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-mist">
+              <input
+                type="checkbox"
+                checked={pdfCreateTemplates}
+                onChange={(e) => setPdfCreateTemplates(e.target.checked)}
+                className="accent-lime"
+              />
+              Create workout templates (Push / Pull / Legs / Upper)
+            </label>
+            <Button variant="primary" onClick={() => void importPdf()} disabled={busy || !pdfFile} className="ml-auto">
+              {busy ? "Importing..." : "Import PDF"}
+            </Button>
+          </div>
+          {pdfMessage && (
+            <div className="space-y-2 rounded-xl border border-lime/25 bg-lime/[0.08] p-3 text-sm text-lime">
+              <p>{pdfMessage}</p>
+              {pdfTemplates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-mist">Templates:</span>
+                  {pdfTemplates.map((name) => (
+                    <Badge key={name} tone="lime">{name}</Badge>
+                  ))}
+                  <Link to="/workouts" className="ml-2 text-xs font-semibold text-cloud underline hover:text-lime">
+                    Open Workouts →
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
+
       {activeTraining && (
         <Card
           title={`Training: ${activeTraining.name} (v${activeTraining.version})`}
           className="mb-4"
           action={
-            <Button onClick={review} disabled={busy}>
-              Review adherence
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void generateTemplates()} disabled={busy}>
+                Create templates
+              </Button>
+              <Button onClick={review} disabled={busy}>
+                Review adherence
+              </Button>
+            </div>
           }
         >
+          {templateMsg && <p className="mb-3 text-xs font-medium text-lime">{templateMsg}</p>}
           <WeeklyGrid program={activeTraining} nutrition={activeNutrition} />
         </Card>
       )}

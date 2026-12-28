@@ -110,3 +110,23 @@ class CoachAPI:
 
     def workouts(self, user_id: str, days: int = 7) -> list[dict]:
         return self._request("GET", f"/users/{user_id}/workouts", params={"days": days})
+
+    def import_program_pdf(
+        self,
+        user_id: str,
+        data: bytes,
+        filename: str = "program.pdf",
+        activate: bool = True,
+        create_templates: bool = True,
+    ) -> dict:
+        return self._request(
+            "POST",
+            f"/users/{user_id}/programs/import-pdf",
+            content=data,
+            headers={"Content-Type": "application/pdf"},
+            params={
+                "filename": filename,
+                "activate": str(activate).lower(),
+                "create_templates": str(create_templates).lower(),
+            },
+        )

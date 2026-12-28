@@ -257,5 +257,24 @@ def test_images_attached_as_high_detail_input_image():
     ]
 
 
+def test_files_attached_as_input_file():
+    calls = []
+    client = make_client(text_response(text='{"ok": true}'), capture=calls)
+    file_url = "data:application/pdf;base64,JVBERi0xLjQK"
+
+    coach(client).complete(
+        "stable",
+        [],
+        "extract program",
+        files=[{"filename": "ppl.pdf", "file_data": file_url}],
+    )
+
+    user_content = calls[0]["input"][-1]["content"]
+    assert user_content == [
+        {"type": "input_file", "filename": "ppl.pdf", "file_data": file_url},
+        {"type": "input_text", "text": "extract program"},
+    ]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-q"])

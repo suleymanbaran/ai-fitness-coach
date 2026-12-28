@@ -2,7 +2,8 @@
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.auth import authorize, current_user_id
@@ -24,6 +25,7 @@ from app.programs.schemas import (
     ExerciseHistoryRow,
     EnergyInputs,
     GenerateProgramIn,
+    ImportProgramOut,
     ProgramOut,
     ReviseIn,
     ReviewOut,
@@ -101,6 +103,70 @@ def generate(
             status_code=502, detail="Program generation failed schema validation twice. Try again in a moment."
         ) from None
     return _program_out(program)
+
+
+@router.post("/users/{user_id}/programs/import-pdf", response_model=ImportProgramOut)
+async def import_pdf_program(
+    request: Request,
+    filename: str = Query("program.pdf", max_length=120),
+    activate: bool = Query(True),
+    create_templates: bool = Query(True),
+    user_id: str = Path(..., pattern=USER_ID_PATTERN),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    current: str | None = Depends(current_user_id),
+    coach: CoachClient = Depends(get_coach),
+) -> ImportProgramOut:
+    """Extract a training program from an uploaded PDF and optionally create workout templates."""
+    authorize(user_id, current)
+    user = _require_user(db, user_id)
+    if settings.demo_mode:
+        raise HTTPException(status_code=503, detail="PDF program import is unavailable in demo mode.")
+    content_type = request.headers.get("content-type", "").split(";")[0].lower()
+    if content_type not in ("application/pdf", "application/x-pdf"):
+        raise HTTPException(status_code=415, detail="Upload a PDF file (Content-Type: application/pdf).")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > service.MAX_PDF_BYTES:
+            raise HTTPException(status_code=413, detail="PDF exceeds maximum size (15 MB).")
+    try:
+        program, templates = await run_in_threadpool(
+            service.import_training_program_from_pdf,
+            db, coach, user, bytes(data), filename, settings,
+            activate=activate, create_templates=create_templates,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except service.ProgramGenerationError:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not extract a valid training program from the PDF. Try again in a moment.",
+        ) from None
+    return ImportProgramOut(
+        program=ProgramOut.model_validate(program, from_attributes=True),
+        templates=templates,
+    )
+
+
+@router.post("/users/{user_id}/programs/{program_id}/templates", response_model=list[WorkoutTemplateOut])
+def templates_from_program(
+    program_id: int,
+    user_id: str = Path(..., pattern=USER_ID_PATTERN),
+    db: Session = Depends(get_db),
+    current: str | None = Depends(current_user_id),
+) -> list[WorkoutTemplateOut]:
+    """Create or update reusable workout templates (Push/Pull/Legs/Upper...) from a training program."""
+    authorize(user_id, current)
+    _require_user(db, user_id)
+    program = service.get_program(db, user_id, program_id)
+    if program is None:
+        raise HTTPException(status_code=404, detail="Program not found")
+    if program.kind != "training":
+        raise HTTPException(status_code=422, detail="Only training programs can generate workout templates.")
+    created = service.sync_program_templates(db, user_id, program)
+    db.commit()
+    return created
 
 
 @router.get("/users/{user_id}/programs", response_model=list[ProgramOut])

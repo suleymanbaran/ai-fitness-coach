@@ -171,6 +171,11 @@ export interface Program {
   activated_at: string | null;
 }
 
+export interface ImportProgramResponse {
+  program: Program;
+  templates: WorkoutTemplate[];
+}
+
 export interface EnergyInputs {
   equation: "female" | "male";
   activity: "sedentary" | "light" | "moderate" | "very_active";
@@ -405,6 +410,41 @@ export const api = {
 
   programs: (id: string, status?: string) =>
     request<Program[]>("GET", `/users/${id}/programs${status ? `?status=${status}` : ""}`),
+  importProgramPdf: async (
+    id: string,
+    file: File,
+    opts?: { activate?: boolean; createTemplates?: boolean }
+  ): Promise<ImportProgramResponse> => {
+    const headers: Record<string, string> = { "Content-Type": "application/pdf" };
+    const token = getToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const params = new URLSearchParams({
+      filename: file.name || "program.pdf",
+      activate: String(opts?.activate ?? true),
+      create_templates: String(opts?.createTemplates ?? true),
+    });
+    const response = await fetch(`/users/${id}/programs/import-pdf?${params.toString()}`, {
+      method: "POST",
+      headers,
+      body: await file.arrayBuffer(),
+    });
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    if (!response.ok) {
+      let detail = `${response.status}`;
+      if (payload && typeof payload === "object" && "detail" in payload) {
+        detail = String((payload as { detail: unknown }).detail);
+      }
+      throw new ApiError(response.status, detail);
+    }
+    return payload as ImportProgramResponse;
+  },
+  createTemplatesFromProgram: (id: string, programId: number) =>
+    request<WorkoutTemplate[]>("POST", `/users/${id}/programs/${programId}/templates`),
   generateProgram: (id: string, kind: string, brief?: string) =>
     request<Program>("POST", `/users/${id}/programs/generate`, { kind, brief: brief || null }),
   planWeek: (id: string, brief?: string, energy?: EnergyInputs) =>

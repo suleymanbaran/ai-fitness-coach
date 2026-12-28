@@ -5,6 +5,7 @@ feeds the validation error back to the model; a second failure raises ProgramGen
 so the route can answer 502 instead of storing a broken plan.
 """
 
+import base64
 import json
 import logging
 import math
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.data_access.food import intake_window
 from app.data_access.memory import list_memories, list_prefix_memories, record_llm_call
+from app.data_access.templates import WorkoutTemplateOut, upsert_workout_template
 from app.data_access.users import UserProfile, get_user_days
 from app.db.models import Program, SessionAdjustment, WorkoutLog
 from app.programs.schemas import (
@@ -170,6 +172,7 @@ def _validated_plan_call(
     volatile: str,
     purpose: str = "plan",
     energy_target: int | None = None,
+    files: list[dict] | None = None,
 ):
     """Plan-tier structured call with exactly one retry that feeds the validation error back."""
     schema = _strict_schema(output_model.model_json_schema())
@@ -181,6 +184,7 @@ def _validated_plan_call(
             tier="plan", effort="medium",
             json_schema=schema, schema_name=schema_name,
             cache_key=f"coach:{user.user_id}",
+            files=files,
         )
         record_llm_call(db, user.user_id, reply.usage, tier="plan", purpose=purpose)
         try:
@@ -226,6 +230,222 @@ def _activate(db: Session, program: Program) -> None:
     )
     program.status = "active"
     program.activated_at = datetime.now(UTC)
+
+
+MAX_PDF_BYTES = 15 * 1024 * 1024
+
+PDF_IMPORT_SYSTEM = """You faithfully extract a structured training program from an attached PDF document.
+
+Rules:
+- Read every table, page and workout day in the PDF and return a valid TrainingPlanOutput JSON.
+- Preserve every non-rest training day, exercise name, set count (1-12), rep target/range, and any
+  load/RPE/RIR/rest guidance present in the PDF (put rest cues like '90s rest' in weight_guidance).
+- Never invent exercises that are not in the PDF.
+- Give each day a clear split label in `name` and `focus` (e.g. 'Push', 'Pull', 'Legs', 'Upper A',
+  'Lower B', 'Full Body') so reusable workout templates can be extracted cleanly.
+- If the PDF defines multiple weeks with distinct progressions, include up to 12 weeks; if it is
+  one repeating weekly split, return Week 1 cleanly.
+- `summary` must be standalone in at most 500 characters; `name` at most 120 characters."""
+
+_SPLIT_PREFIX_RE = re.compile(
+    r"^(?:day\s*\d+|gün\s*\d+|\d+\.\s*gün|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|"
+    r"fri(?:day)?|sat(?:urday)?|sun(?:day)?|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar)"
+    r"[\s:,\-–—·]*",
+    re.IGNORECASE,
+)
+_REST_DAY_RE = re.compile(r"\b(rest|dinlenme|recovery|off)\b", re.IGNORECASE)
+_REST_SEC_RE = re.compile(r"(\d+)\s*(?:s|sec|sn|saniye)\b", re.IGNORECASE)
+_REST_MIN_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:min|dk|dakika)\b", re.IGNORECASE)
+_KNOWN_SPLITS = (
+    (re.compile(r"\b(upper\s*[ab12]?|üst\s*(?:vücut)?\s*[ab12]?)\b", re.IGNORECASE), "Upper"),
+    (re.compile(r"\b(lower\s*[ab12]?|alt\s*(?:vücut)?\s*[ab12]?)\b", re.IGNORECASE), "Lower"),
+    (re.compile(r"\b(push\s*[ab12]?|itiş\s*[ab12]?)\b", re.IGNORECASE), "Push"),
+    (re.compile(r"\b(pull\s*[ab12]?|çekiş\s*[ab12]?)\b", re.IGNORECASE), "Pull"),
+    (re.compile(r"\b(legs?\s*[ab12]?|bacak\s*[ab12]?)\b", re.IGNORECASE), "Legs"),
+    (re.compile(r"\b(full\s*body\s*[ab12]?|tüm\s*vücut\s*[ab12]?)\b", re.IGNORECASE), "Full Body"),
+    (re.compile(r"\b(chest\s*(?:&|and|\+)?\s*triceps?)\b", re.IGNORECASE), "Chest & Triceps"),
+    (re.compile(r"\b(back\s*(?:&|and|\+)?\s*biceps?)\b", re.IGNORECASE), "Back & Biceps"),
+    (re.compile(r"\b(shoulders?|omuz)\b", re.IGNORECASE), "Shoulders"),
+    (re.compile(r"\b(arms?|kol)\b", re.IGNORECASE), "Arms"),
+    (re.compile(r"\b(core|abs|karın)\b", re.IGNORECASE), "Core"),
+)
+
+
+def _infer_rest_sec(exercise_name: str, weight_guidance: str = "") -> int:
+    text = weight_guidance or ""
+    sec_match = _REST_SEC_RE.search(text)
+    if sec_match:
+        return max(30, min(300, int(sec_match.group(1))))
+    min_match = _REST_MIN_RE.search(text)
+    if min_match:
+        return max(30, min(300, round(float(min_match.group(1).replace(",", ".")) * 60)))
+    lower = (exercise_name or "").lower()
+    if re.search(r"squat|deadlift|bench|overhead|ohp|hip thrust|leg press|rdl|barbell row", lower):
+        return 120
+    if re.search(r"curl|raise|fly|pushdown|extension|face pull|calf", lower):
+        return 60
+    return 90
+
+
+def _clean_template_name(day: dict, index: int) -> str:
+    raw_name = str(day.get("name") or "").strip()
+    raw_focus = str(day.get("focus") or "").strip()
+    # Check both name and focus for a clean split label (Push / Pull / Legs / Upper / Lower / Full Body).
+    for candidate in (raw_name, raw_focus):
+        for pattern, canonical in _KNOWN_SPLITS:
+            m = pattern.search(candidate)
+            if m:
+                matched = m.group(1).strip()
+                suffix_match = re.search(r"([ab12])$", matched, re.IGNORECASE)
+                if suffix_match:
+                    return f"{canonical} {suffix_match.group(1).upper()}"
+                return canonical
+
+    # Strip calendar dates like "Perşembe 13 Kasım — 1. gün" or "Day 1: ".
+    cleaned = raw_name
+    if "—" in cleaned:
+        parts = [p.strip() for p in cleaned.split("—") if p.strip()]
+        cleaned = next(
+            (p for p in parts if not _DAY_NAME_RE_SKIP(p)),
+            parts[-1] if parts else raw_name,
+        )
+    cleaned = _SPLIT_PREFIX_RE.sub("", cleaned).strip(" :-–—·")
+    if not cleaned or _day_name_date(cleaned) or _DAY_NAME_RE_SKIP(cleaned):
+        cleaned = raw_focus or f"Day {index + 1}"
+    return cleaned[:100]
+
+
+def _DAY_NAME_RE_SKIP(part: str) -> bool:
+    return bool(re.fullmatch(r"\d+\.\s*gün|day\s*\d+", part.strip(), re.IGNORECASE))
+
+
+def extract_templates_from_program(program: Program) -> list[dict]:
+    """Convert non-rest Week 1 days from a training Program into reusable workout templates."""
+    weeks = (program.payload or {}).get("weeks") or []
+    if not weeks:
+        return []
+    days = weeks[0].get("days") or []
+    extracted: list[dict] = []
+    seen_signatures: set[tuple] = set()
+    name_counts: dict[str, int] = {}
+
+    for idx, day in enumerate(days):
+        if not isinstance(day, dict):
+            continue
+        day_type = str(day.get("day_type") or "strength").lower()
+        raw_exercises = day.get("exercises") or []
+        if day_type == "rest" or not raw_exercises:
+            continue
+        if _REST_DAY_RE.search(str(day.get("name") or "")) and not raw_exercises:
+            continue
+        exercises: list[dict] = []
+        for ex in raw_exercises:
+            if not isinstance(ex, dict) or not str(ex.get("name") or "").strip():
+                continue
+            name = str(ex["name"]).strip()[:120]
+            try:
+                sets = max(1, min(20, int(ex.get("sets") or 3)))
+            except (TypeError, ValueError):
+                sets = 3
+            reps = str(ex.get("reps") or "8").strip()[:20]
+            rpe_target = str(ex.get("rpe_target") or "").strip()[:10]
+            guidance = str(ex.get("weight_guidance") or "")
+            exercises.append(
+                {
+                    "name": name,
+                    "sets": sets,
+                    "reps": reps,
+                    "weight_kg": None,
+                    "rpe_target": rpe_target,
+                    "rest_sec": _infer_rest_sec(name, guidance),
+                }
+            )
+        if not exercises:
+            continue
+        signature = tuple((e["name"].lower(), e["sets"], e["reps"]) for e in exercises)
+        if signature in seen_signatures:
+            continue
+        seen_signatures.add(signature)
+        base_name = _clean_template_name(day, idx)
+        name_counts[base_name] = name_counts.get(base_name, 0) + 1
+        extracted.append({"name": base_name, "exercises": exercises})
+
+    # Disambiguate duplicate split names (e.g. two distinct Push days -> Push A, Push B).
+    running_idx: dict[str, int] = {}
+    letters = "ABCDEFGH"
+    for item in extracted:
+        base = item["name"]
+        if name_counts[base] > 1 and not re.search(r"\s+[AB12]$", base):
+            pos = running_idx.get(base, 0)
+            running_idx[base] = pos + 1
+            suffix = letters[pos] if pos < len(letters) else str(pos + 1)
+            item["name"] = f"{base} {suffix}"[:120]
+    return extracted
+
+
+def sync_program_templates(db: Session, user_id: str, program: Program) -> list[WorkoutTemplateOut]:
+    """Extract and upsert workout templates from a training program."""
+    defs = extract_templates_from_program(program)
+    results: list[WorkoutTemplateOut] = []
+    for item in defs:
+        results.append(upsert_workout_template(db, user_id, item["name"], item["exercises"]))
+    return results
+
+
+def import_training_program_from_pdf(
+    db: Session,
+    coach: CoachClient,
+    user: UserProfile,
+    pdf_bytes: bytes,
+    filename: str,
+    settings: Settings,
+    *,
+    activate: bool = True,
+    create_templates: bool = True,
+) -> tuple[Program, list[WorkoutTemplateOut]]:
+    """Parse an uploaded PDF training program via OpenAI input_file and persist it (plus templates)."""
+    if not pdf_bytes:
+        raise ValueError("Uploaded PDF file is empty.")
+    if len(pdf_bytes) > MAX_PDF_BYTES:
+        raise ValueError("PDF exceeds maximum allowed size (15 MB).")
+    if not pdf_bytes.lstrip().startswith(b"%PDF-"):
+        raise ValueError("File does not appear to be a valid PDF document.")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", (filename or "program.pdf").strip()).strip("_") or "program.pdf"
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name += ".pdf"
+    encoded = base64.b64encode(pdf_bytes).decode("ascii")
+    file_data = f"data:application/pdf;base64,{encoded}"
+
+    memories = list_prefix_memories(db, user.user_id, settings.memory_max_entries)
+    stable = "\n\n".join([PDF_IMPORT_SYSTEM, format_profile(user), format_memories(memories)])
+    volatile = (
+        f"Extract the full training program from the attached PDF ({safe_name}). "
+        "Keep exact exercise names, sets, reps, and any RPE/RIR/rest instructions. "
+        "Label each non-rest day with its split name (e.g. Push, Pull, Legs, Upper, Lower, Full Body)."
+    )
+    parsed = _validated_plan_call(
+        db, coach, user, TrainingPlanOutput, "training_program_pdf", stable, volatile,
+        purpose="import_pdf",
+        files=[{"filename": safe_name, "file_data": file_data}],
+    )
+    program = Program(
+        user_id=user.user_id,
+        kind="training",
+        status="draft",
+        version=_next_version(db, user.user_id, "training"),
+        name=parsed.name[:120],
+        summary=parsed.summary[:500],
+        payload=parsed.plan.model_dump(),
+        rationale=parsed.rationale,
+    )
+    db.add(program)
+    db.flush()
+    if activate:
+        _activate(db, program)
+    templates = sync_program_templates(db, user.user_id, program) if create_templates else []
+    db.commit()
+    return program, templates
 
 
 def generate_program(

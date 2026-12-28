@@ -620,3 +620,92 @@ def test_skipped_and_substituted_exercises_history_and_tools(plan_app):
     _, handlers = build_ask_tools(plan_app.db, "u1", Settings(_env_file=None))
     tool_out = handlers["exercise_history"]({"exercise": "dumbbell bench"})
     assert "[alt for Bench press]" in tool_out
+
+
+def test_extract_templates_from_program_handles_dates_duplicates_and_rest():
+    from app.db.models import Program
+    from app.programs.service import extract_templates_from_program
+
+    program = Program(
+        user_id="u1",
+        kind="training",
+        status="active",
+        version=1,
+        name="PPL",
+        summary="s",
+        payload={
+            "weeks": [
+                {
+                    "focus": "Hypertrophy",
+                    "days": [
+                        {
+                            "name": "Perşembe 13 Kasım — 1. gün",
+                            "focus": "Push",
+                            "day_type": "strength",
+                            "exercises": [
+                                {"name": "Bench press", "sets": 4, "reps": "6-8", "weight_guidance": "RPE 8, 2 min rest", "rpe_target": "8"},
+                            ],
+                        },
+                        {
+                            "name": "Cuma 14 Kasım — 2. gün",
+                            "focus": "Rest",
+                            "day_type": "rest",
+                            "exercises": [],
+                        },
+                        {
+                            "name": "Day 3: Push",
+                            "focus": "Chest & Shoulders",
+                            "day_type": "strength",
+                            "exercises": [
+                                {"name": "Incline dumbbell press", "sets": 3, "reps": "8-10", "weight_guidance": "90s rest", "rpe_target": "8"},
+                                {"name": "Lateral raise", "sets": 4, "reps": "12-15", "weight_guidance": "", "rpe_target": "9"},
+                            ],
+                        },
+                        {
+                            "name": "Upper",
+                            "focus": "Upper body",
+                            "day_type": "strength",
+                            "exercises": [
+                                {"name": "Lat pulldown", "sets": 3, "reps": "10", "weight_guidance": "", "rpe_target": "8"},
+                            ],
+                        },
+                    ],
+                }
+            ]
+        },
+    )
+    templates = extract_templates_from_program(program)
+    assert [t["name"] for t in templates] == ["Push A", "Push B", "Upper"]
+    assert templates[0]["exercises"][0]["rest_sec"] == 120
+    assert templates[1]["exercises"][0]["rest_sec"] == 90
+    assert templates[1]["exercises"][1]["rest_sec"] == 60
+    assert templates[2]["exercises"][0]["rest_sec"] == 90
+
+
+def test_import_pdf_and_templates_endpoints(plan_app):
+    client = plan_app.client
+
+    # Wrong content-type -> 415
+    assert client.post("/users/u1/programs/import-pdf", content=b"hi", headers={"Content-Type": "text/plain"}).status_code == 415
+    # Non-PDF bytes -> 422
+    assert client.post("/users/u1/programs/import-pdf", content=b"not a pdf", headers={"Content-Type": "application/pdf"}).status_code == 422
+
+    fake_pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
+    r = client.post(
+        "/users/u1/programs/import-pdf?filename=my_ppl.pdf&activate=true&create_templates=true",
+        content=fake_pdf,
+        headers={"Content-Type": "application/pdf"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["program"]["status"] == "active"
+    assert len(body["templates"]) >= 1
+    # Verify the file payload reached the LLM as input_file.
+    pdf_call = [c for c in plan_app.coach.calls if c.kwargs.get("schema_name") == "training_program_pdf"][-1]
+    assert pdf_call.kwargs["files"][0]["filename"] == "my_ppl.pdf"
+    assert pdf_call.kwargs["files"][0]["file_data"].startswith("data:application/pdf;base64,")
+
+    # On-demand template generation from an existing training program works too.
+    tpl_resp = client.post(f"/users/u1/programs/{body['program']['id']}/templates")
+    assert tpl_resp.status_code == 200
+    assert len(tpl_resp.json()) >= 1

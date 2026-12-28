@@ -24,6 +24,7 @@ from app.telegram.api_client import CoachAPI, CoachAPIError
 TELEGRAM_MESSAGE_LIMIT = 4096
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_LABEL_PHOTO_BYTES = 10 * 1024 * 1024
+MAX_PDF_BYTES = 15 * 1024 * 1024
 MEAL_ALIASES = {
     "breakfast": "breakfast", "kahvalti": "breakfast", "kahvaltı": "breakfast",
     "lunch": "lunch", "ogle": "lunch", "öğle": "lunch",
@@ -94,6 +95,7 @@ class CoachBot:
         application.add_handler(CommandHandler("fix", self.cmd_fix))
         application.add_handler(CommandHandler("save", self.cmd_save))
         application.add_handler(CommandHandler("discard", self.cmd_discard))
+        application.add_handler(MessageHandler(filters.Document.PDF, self.handle_pdf))
         application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_text))
 
@@ -139,7 +141,7 @@ class CoachBot:
             f"Coach for {profile['name']} (goal: {profile['goal']}, user id '{self.user_id}').\n\n"
             "Just write or speak your mind — I log metrics, meals and workouts from plain text "
             "(\"slept 7h, HRV 55\", \"2 eggs + simit for breakfast\", \"benched 80x5x3\"). "
-            "You can also send a photo of a product package or nutrition facts label!\n\n"
+            "You can also send a photo of a product package or nutrition facts label, or a PDF workout program!\n\n"
             "Commands:\n"
             "Yemek fotoğrafı gönder: /fix ile düzeltip /save ogle [YYYY-MM-DD] ile kaydedersin.\n"
             "/today — latest metrics, intake and how the day compares to baseline\n"
@@ -352,6 +354,41 @@ class CoachBot:
             return
         self.pending_photo = None
         await self._reply(update, escape_html("Fotoğraf tahmini silindi."))
+
+    async def handle_pdf(self, update: Update, context) -> None:
+        if not await self._authorized(update):
+            return
+        doc = getattr(update.effective_message, "document", None)
+        if doc is None:
+            return
+        file_size = getattr(doc, "file_size", None)
+        if file_size is not None and file_size > MAX_PDF_BYTES:
+            await self._reply(update, escape_html("PDF 15 MB'tan büyük; daha küçük bir dosya gönder."))
+            return
+        await update.effective_chat.send_action(ChatAction.TYPING)
+        try:
+            tg_file = await doc.get_file()
+            data = bytes(await tg_file.download_as_bytearray())
+        except Exception as exc:
+            await self._reply(update, escape_html(f"PDF indirilemedi ({type(exc).__name__}); tekrar dene."))
+            return
+        if len(data) > MAX_PDF_BYTES:
+            await self._reply(update, escape_html("PDF 15 MB'tan büyük; daha küçük bir dosya gönder."))
+            return
+        filename = getattr(doc, "file_name", None) or "program.pdf"
+        result = await self._call(update, self.api.import_program_pdf, self.user_id, data, filename)
+        if result is None:
+            return
+        program = result["program"]
+        templates = result.get("templates") or []
+        lines = [
+            f"Program PDF'ten aktarıldı ve aktif edildi: {program['name']} (v{program['version']})",
+            "",
+            program["summary"],
+        ]
+        if templates:
+            lines += ["", "Şablonlar oluşturuldu: " + ", ".join(t["name"] for t in templates)]
+        await self._reply(update, escape_html("\n".join(lines)))
 
     async def cmd_today(self, update: Update, context) -> None:
         if not await self._authorized(update):

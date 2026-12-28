@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.data_access.templates import WorkoutTemplateOut
+
 ProgramKind = Literal["training", "nutrition"]
 
 
@@ -130,6 +132,11 @@ class ProgramOut(BaseModel):
     payload: dict
     created_at: datetime
     activated_at: datetime | None
+
+
+class ImportProgramOut(BaseModel):
+    program: ProgramOut
+    templates: list[WorkoutTemplateOut] = Field(default_factory=list)
 
 
 class LoggedSet(BaseModel):
