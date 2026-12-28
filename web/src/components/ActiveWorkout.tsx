@@ -377,9 +377,12 @@ export default function ActiveWorkout({
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [exiting, setExiting] = useState<"left" | "right" | null>(null);
+  const heroCardRef = useRef<HTMLDivElement | null>(null);
   const pointerStartXRef = useRef<number | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
+  const exitingRef = useRef<"left" | "right" | null>(null);
+  exitingRef.current = exiting;
 
   const beepedEndAtRef = useRef<number | null>(null);
   const handledAutoStartRef = useRef<string | null>(null);
@@ -904,8 +907,9 @@ export default function ActiveWorkout({
     skipCurrentSet,
   ]);
 
-  // Pointer swipe handlers on the hero card
+  // Non-touch (mouse/pen) pointer swipe handlers on the hero card
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
     if (exiting || e.button !== 0) return;
     if (isInteractiveTarget(e.target)) return;
     pointerStartXRef.current = e.clientX;
@@ -915,6 +919,7 @@ export default function ActiveWorkout({
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
     if (!dragging || pointerStartXRef.current == null || pointerIdRef.current !== e.pointerId) return;
     const dx = e.clientX - pointerStartXRef.current;
     // Allow full left swipe; during resting gently resist right swipe since skip doesn't apply.
@@ -926,6 +931,7 @@ export default function ActiveWorkout({
   };
 
   const handlePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
     if (!dragging || pointerIdRef.current !== e.pointerId) return;
     const finalDx = dragX;
     pointerStartXRef.current = null;
@@ -947,6 +953,109 @@ export default function ActiveWorkout({
     }
     setDragX(0);
   };
+
+  // Native touch swipe handlers with non-passive touchmove so iOS Safari pans the card instead of the page.
+  const activePhase = draft?.phase ?? "idle";
+  const swipeActionsRef = useRef({
+    animateAndRun,
+    completeCurrentSet,
+    finishRestAndAdvance,
+    skipCurrentSet,
+  });
+  swipeActionsRef.current = {
+    animateAndRun,
+    completeCurrentSet,
+    finishRestAndAdvance,
+    skipCurrentSet,
+  };
+
+  useEffect(() => {
+    const el = heroCardRef.current;
+    if (!el || (activePhase !== "lifting" && activePhase !== "resting")) return;
+
+    let active = false;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let axis: "x" | "y" | null = null;
+    let latestDx = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (exitingRef.current || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select")) return;
+      const touch = e.touches[0];
+      active = true;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      startTime = Date.now();
+      axis = null;
+      latestDx = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (axis === null) {
+        if (Math.hypot(dx, dy) < 8) return;
+        axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+        if (axis === "x") setDragging(true);
+      }
+
+      if (axis !== "x") return;
+
+      e.preventDefault();
+      const effectiveDx = activePhase === "resting" && dx > 0 ? dx * 0.2 : dx;
+      latestDx = effectiveDx;
+      setDragX(effectiveDx);
+    };
+
+    const onTouchEnd = () => {
+      if (!active) return;
+      const wasHorizontal = axis === "x";
+      const finalDx = latestDx;
+      const elapsed = Date.now() - startTime;
+      active = false;
+      axis = null;
+      latestDx = 0;
+
+      if (!wasHorizontal) return;
+      setDragging(false);
+
+      const isFlick = Math.abs(finalDx) >= 42 && elapsed < 240;
+      const committed = Math.abs(finalDx) >= 70 || isFlick;
+      const actions = swipeActionsRef.current;
+
+      if (committed && finalDx < 0) {
+        if (activePhase === "lifting") {
+          actions.animateAndRun("left", actions.completeCurrentSet);
+        } else if (activePhase === "resting") {
+          actions.animateAndRun("left", actions.finishRestAndAdvance);
+        }
+        return;
+      }
+      if (committed && finalDx > 0 && activePhase === "lifting") {
+        actions.animateAndRun("right", actions.skipCurrentSet);
+        return;
+      }
+      setDragX(0);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [activePhase]);
 
   const addExtraSet = () => {
     setDraft((prev) => {
@@ -1758,6 +1867,7 @@ export default function ActiveWorkout({
         <div className="flex items-stretch">
           {/* HERO CARD (LEFT / CENTER) */}
           <div
+            ref={heroCardRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}

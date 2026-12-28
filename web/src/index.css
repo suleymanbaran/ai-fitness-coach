@@ -32,6 +32,12 @@ body,
   height: 100%;
 }
 
+html,
+body {
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+
 body {
   margin: 0;
   background-color: var(--color-night);
