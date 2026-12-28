@@ -1,9 +1,23 @@
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BookmarkPlus, ChevronDown, ChevronUp, Dumbbell, FileUp, Pencil, Play, Trash2, X } from "lucide-react";
+import { BookmarkPlus, ChevronDown, ChevronUp, CloudOff, Dumbbell, FileUp, Pencil, Play, Trash2, X } from "lucide-react";
 import { api, PlannedExercise, Program, Workout, WorkoutTemplate } from "../api";
-import { useFetch, todayISO } from "../hooks";
+import { todayISO, useCachedFetch, useFetch } from "../hooks";
+import {
+  OFFLINE_QUEUE_EVENT,
+  OFFLINE_SYNCED_EVENT,
+  PendingWorkout,
+  PendingWorkoutPayload,
+  enqueuePendingWorkout,
+  isNetworkLikeError,
+  loadPendingWorkouts,
+  parseDecimalValue,
+  recordLocalHistoryFromPayload,
+  removePendingWorkout,
+  sanitizeDecimalInput,
+  sanitizeIntInput,
+} from "../offlineStore";
 import ActiveWorkout, { AutoStartIntent } from "../components/ActiveWorkout";
 import { Badge, Button, Card, CHART, Empty, ErrorNote, Input, PageHeader, Select, Spinner, Stat } from "../components/ui";
 
@@ -560,7 +574,7 @@ function ManualLogCard({
   userId: string;
   names: string[];
   templates: WorkoutTemplate[];
-  onLogged: () => void;
+  onLogged: (info?: { offlineQueued?: boolean }) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(todayISO());
@@ -625,11 +639,16 @@ function ManualLogCard({
       .map((ex) => ({
         name: ex.name.trim().slice(0, 120),
         sets: ex.sets
-          .map((s) => ({
-            ...(s.reps !== "" ? { reps: Number(s.reps) } : {}),
-            ...(s.weight_kg !== "" ? { weight_kg: Number(s.weight_kg) } : {}),
-            ...(s.rir !== "" ? { rir: Number(s.rir) } : {}),
-          }))
+          .map((s) => {
+            const w = parseDecimalValue(s.weight_kg);
+            const r = s.reps.trim() !== "" ? Number(s.reps) : NaN;
+            const rir = s.rir.trim() !== "" ? Number(s.rir) : NaN;
+            return {
+              ...(Number.isFinite(r) ? { reps: Math.max(0, Math.min(200, Math.round(r))) } : {}),
+              ...(w != null ? { weight_kg: Math.max(0, Math.min(1000, w)) } : {}),
+              ...(Number.isFinite(rir) ? { rir: Math.max(0, Math.min(10, Math.round(rir))) } : {}),
+            };
+          })
           .filter((s) => Object.keys(s).length > 0),
       }))
       .filter((ex) => ex.sets.length > 0);
@@ -641,24 +660,43 @@ function ManualLogCard({
       setError("Add at least one exercise with a name and one filled set.");
       return;
     }
-    setBusy(true);
-    setError("");
-    try {
-      await api.logWorkout(userId, {
-        date,
-        session_name: sessionName.trim(),
-        exercises: clean,
-        duration_min: duration ? Number(duration) : null,
-        notes: notes || null,
-      });
+
+    const payload: PendingWorkoutPayload = {
+      date,
+      session_name: sessionName.trim(),
+      exercises: clean,
+      duration_min: duration ? Number(duration) : null,
+      notes: notes || null,
+    };
+
+    const resetForm = (offlineQueued: boolean) => {
+      recordLocalHistoryFromPayload(userId, payload);
       setSessionName("");
       setDuration("");
       setNotes("");
       setExercises([emptyExercise()]);
       setOpen(false);
-      onLogged();
+      onLogged({ offlineQueued });
+    };
+
+    setBusy(true);
+    setError("");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      enqueuePendingWorkout(userId, payload);
+      resetForm(true);
+      setBusy(false);
+      return;
+    }
+    try {
+      await api.logWorkout(userId, payload as unknown as Record<string, unknown>);
+      resetForm(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
+      if (isNetworkLikeError(err)) {
+        enqueuePendingWorkout(userId, payload);
+        resetForm(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Save failed");
+      }
     } finally {
       setBusy(false);
     }
@@ -744,35 +782,36 @@ function ManualLogCard({
                 <div className="space-y-1.5">
                   {ex.sets.map((s, j) => (
                     <div key={j} className="flex items-center gap-2">
-                      <span className="w-9 shrink-0 font-mono text-xs tabular-nums text-ash">S{j + 1}</span>
-                      <Input
-                        type="number"
-                        min={0}
-                        max={200}
+                      <span className="w-8 shrink-0 font-mono text-xs tabular-nums text-ash">S{j + 1}</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        autoComplete="off"
                         placeholder="reps"
                         value={s.reps}
-                        onChange={(e) => patchSet(i, j, { reps: e.target.value })}
-                        className="w-20!"
+                        onChange={(e) => patchSet(i, j, { reps: sanitizeIntInput(e.target.value) })}
+                        className="w-16 rounded-xl border border-white/[0.09] bg-night-3/90 px-2 py-2 text-center font-mono text-base text-cloud placeholder-ash outline-none focus:border-lime/50 sm:w-20 sm:text-sm"
                       />
                       <span className="text-xs text-ash">×</span>
-                      <Input
-                        type="number"
-                        step="0.5"
-                        min={0}
-                        max={600}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
                         placeholder="kg"
                         value={s.weight_kg}
-                        onChange={(e) => patchSet(i, j, { weight_kg: e.target.value })}
-                        className="w-24!"
+                        onChange={(e) => patchSet(i, j, { weight_kg: sanitizeDecimalInput(e.target.value) })}
+                        className="w-20 rounded-xl border border-white/[0.09] bg-night-3/90 px-2 py-2 text-center font-mono text-base text-cloud placeholder-ash outline-none focus:border-lime/50 sm:w-24 sm:text-sm"
                       />
-                      <Input
-                        type="number"
-                        min={0}
-                        max={10}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        autoComplete="off"
                         placeholder="RIR"
                         value={s.rir}
-                        onChange={(e) => patchSet(i, j, { rir: e.target.value })}
-                        className="w-16!"
+                        onChange={(e) => patchSet(i, j, { rir: sanitizeIntInput(e.target.value) })}
+                        className="w-14 rounded-xl border border-white/[0.09] bg-night-3/90 px-2 py-2 text-center font-mono text-base text-cloud placeholder-ash outline-none focus:border-lime/50 sm:w-16 sm:text-sm"
                       />
                       <button
                         type="button"
@@ -1197,13 +1236,59 @@ function WorkoutCard({ userId, workout, onDeleted }: { userId: string; workout: 
 export default function Workouts({ userId }: { userId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [overviewDays, setOverviewDays] = useState(90);
-  const workouts = useFetch(() => api.workouts(userId, overviewDays), [userId, overviewDays]);
-  const session = useFetch(() => api.todaySession(userId), [userId]);
-  const names = useFetch(() => api.exerciseNames(userId, 365), [userId]);
-  const templates = useFetch(() => api.workoutTemplates(userId), [userId]);
-  const programs = useFetch(() => api.programs(userId, "active"), [userId]);
+  const workouts = useCachedFetch(
+    `coach_cache_${userId}_workouts_${overviewDays}`,
+    () => api.workouts(userId, overviewDays),
+    [userId, overviewDays]
+  );
+  const session = useCachedFetch(
+    `coach_cache_${userId}_today_session`,
+    () => api.todaySession(userId),
+    [userId]
+  );
+  const names = useCachedFetch(
+    `coach_cache_${userId}_exercise_names`,
+    () => api.exerciseNames(userId, 365),
+    [userId]
+  );
+  const templates = useCachedFetch(
+    `coach_cache_${userId}_workout_templates`,
+    () => api.workoutTemplates(userId),
+    [userId]
+  );
+  const programs = useCachedFetch(
+    `coach_cache_${userId}_programs_active`,
+    () => api.programs(userId, "active"),
+    [userId]
+  );
   const [templateIntent, setTemplateIntent] = useState<AutoStartIntent | null>(null);
   const [sessionActive, setSessionActive] = useState(false);
+  const [pendingWorkouts, setPendingWorkouts] = useState<PendingWorkout[]>(() => loadPendingWorkouts(userId));
+  const [savedOfflineNotice, setSavedOfflineNotice] = useState(false);
+
+  useEffect(() => {
+    const refreshPending = () => setPendingWorkouts(loadPendingWorkouts(userId));
+    refreshPending();
+    const onSynced = () => {
+      refreshPending();
+      workouts.reload();
+      session.reload();
+      names.reload();
+    };
+    window.addEventListener(OFFLINE_QUEUE_EVENT, refreshPending);
+    window.addEventListener(OFFLINE_SYNCED_EVENT, onSynced);
+    return () => {
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, refreshPending);
+      window.removeEventListener(OFFLINE_SYNCED_EVENT, onSynced);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  useEffect(() => {
+    if (!savedOfflineNotice) return;
+    const id = window.setTimeout(() => setSavedOfflineNotice(false), 6000);
+    return () => window.clearTimeout(id);
+  }, [savedOfflineNotice]);
 
   const activeTraining = (programs.data ?? []).find((p) => p.kind === "training") ?? null;
 
@@ -1254,7 +1339,16 @@ export default function Workouts({ userId }: { userId: string }) {
 
   const effectiveAutoStart = templateIntent ?? urlAutoStart;
 
-  if (workouts.loading) return <Spinner />;
+  if (
+    workouts.loading &&
+    !workouts.data &&
+    !templates.data &&
+    !session.data &&
+    typeof navigator !== "undefined" &&
+    navigator.onLine
+  ) {
+    return <Spinner />;
+  }
 
   return (
     <div>
@@ -1265,6 +1359,13 @@ export default function Workouts({ userId }: { userId: string }) {
         />
       </div>
 
+      {savedOfflineNotice && (
+        <div className="mb-4 flex items-center gap-2 rounded-2xl border border-amber/30 bg-amber/[0.1] px-4 py-2.5 text-xs font-medium text-amber">
+          <CloudOff className="h-4 w-4 shrink-0" />
+          <span>Saved locally on this device — it will sync automatically once internet returns.</span>
+        </div>
+      )}
+
       <ActiveWorkout
         userId={userId}
         todaySession={session.data ?? null}
@@ -1274,10 +1375,14 @@ export default function Workouts({ userId }: { userId: string }) {
         autoStart={effectiveAutoStart}
         onActiveChange={setSessionActive}
         onTemplateCreated={templates.reload}
-        onSaved={() => {
-          workouts.reload();
-          session.reload();
-          names.reload();
+        onSaved={(info) => {
+          if (info?.offlineQueued) {
+            setSavedOfflineNotice(true);
+          } else {
+            workouts.reload();
+            session.reload();
+            names.reload();
+          }
           setTemplateIntent(null);
           if (searchParams.toString()) setSearchParams({}, { replace: true });
         }}
@@ -1322,14 +1427,67 @@ export default function Workouts({ userId }: { userId: string }) {
           userId={userId}
           names={names.data ?? []}
           templates={templates.data ?? []}
-          onLogged={() => {
-            workouts.reload();
-            session.reload();
-            names.reload();
+          onLogged={(info) => {
+            if (info?.offlineQueued) {
+              setSavedOfflineNotice(true);
+            } else {
+              workouts.reload();
+              session.reload();
+              names.reload();
+            }
           }}
         />
 
         <Card title="Recent sessions">
+          {pendingWorkouts.length > 0 && (
+            <div className="mb-3 space-y-2.5">
+              {pendingWorkouts.map((pending) => (
+                <div
+                  key={pending.id}
+                  className="rounded-xl border border-amber/30 bg-amber/[0.06] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CloudOff className="h-4 w-4 text-amber" />
+                      <span className="font-grotesk text-sm font-bold text-cloud">
+                        {pending.payload.session_name}
+                      </span>
+                      <Badge tone="amber">Pending sync</Badge>
+                      {pending.payload.duration_min != null && <Badge>{pending.payload.duration_min} min</Badge>}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs text-mist">{pending.payload.date}</span>
+                      <button
+                        type="button"
+                        onClick={() => removePendingWorkout(userId, pending.id)}
+                        className="text-ash transition-colors hover:text-magenta"
+                        title="Discard pending workout"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <ul className="mt-2.5 space-y-1">
+                    {pending.payload.exercises.map((exercise, index) => (
+                      <li key={index} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <span className={exercise.skipped && !exercise.sets.length ? "text-ash line-through" : "text-cloud"}>
+                          {exercise.name}
+                        </span>
+                        {exercise.skipped && !exercise.sets.length ? (
+                          <Badge>Skipped</Badge>
+                        ) : (
+                          <span className="shrink-0 font-mono text-xs text-mist">{formatSets(exercise.sets)}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {pending.lastError && (
+                    <p className="mt-2 text-xs text-magenta">Sync error: {pending.lastError}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {workouts.error ? (
             <ErrorNote error={workouts.error} />
           ) : workouts.data && workouts.data.length ? (
@@ -1338,9 +1496,9 @@ export default function Workouts({ userId }: { userId: string }) {
                 <WorkoutCard key={workout.id} userId={userId} workout={workout} onDeleted={workouts.reload} />
               ))}
             </div>
-          ) : (
+          ) : pendingWorkouts.length === 0 ? (
             <Empty>No workouts logged yet.</Empty>
-          )}
+          ) : null}
         </Card>
       </div>
     </div>

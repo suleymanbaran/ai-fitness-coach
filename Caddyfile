@@ -12,6 +12,10 @@
 		reverse_proxy api:8000
 	}
 
+	# Ensure browsers always check for an updated Service Worker after deploys.
+	@sw path /sw.js
+	header @sw Cache-Control "no-cache, no-store, must-revalidate"
+
 	# React Router owns paths like /today and /plan, so anything that is not a real
 	# file must fall back to the SPA shell rather than 404.
 	handle {

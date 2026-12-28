@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -6,16 +6,24 @@ import {
   Brain,
   CalendarDays,
   CalendarRange,
+  CloudOff,
   Coins,
   Dumbbell,
   HeartPulse,
   LayoutDashboard,
+  RefreshCw,
   Ruler,
   Settings,
   TrendingUp,
   Utensils,
 } from "lucide-react";
 import { UserSummary } from "../api";
+import {
+  OFFLINE_QUEUE_EVENT,
+  PendingWorkout,
+  loadPendingWorkouts,
+  syncPendingWorkouts,
+} from "../offlineStore";
 import { ActiveDraftSummary, getActiveDraftSummary, storageKey, WORKOUT_DRAFT_EVENT } from "../workoutDraft";
 
 const NAV_GROUPS = [
@@ -92,6 +100,64 @@ export default function Layout({
   const navigate = useNavigate();
   const [activeDraft, setActiveDraft] = useState<ActiveDraftSummary | null>(() => getActiveDraftSummary(userId));
   const [now, setNow] = useState(() => Date.now());
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
+  const [pendingWorkouts, setPendingWorkouts] = useState<PendingWorkout[]>(() => loadPendingWorkouts(userId));
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
+
+  const runSync = useCallback(async () => {
+    if (syncingRef.current) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (loadPendingWorkouts(userId).length === 0) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      await syncPendingWorkouts(userId);
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      setPendingWorkouts(loadPendingWorkouts(userId));
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    const refreshQueue = () => {
+      const items = loadPendingWorkouts(userId);
+      setPendingWorkouts(items);
+    };
+    refreshQueue();
+    if (navigator.onLine && loadPendingWorkouts(userId).length > 0) {
+      void runSync();
+    }
+    const onOnline = () => {
+      setIsOnline(true);
+      void runSync();
+    };
+    const onOffline = () => setIsOnline(false);
+    const onQueueChanged = () => {
+      const items = loadPendingWorkouts(userId);
+      setPendingWorkouts(items);
+      if (navigator.onLine && items.length > 0 && items.some((w) => !w.lastError)) {
+        void runSync();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        setIsOnline(true);
+        void runSync();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChanged);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userId, runSync]);
 
   useEffect(() => {
     const refresh = () => setActiveDraft(getActiveDraftSummary(userId));
@@ -210,6 +276,49 @@ export default function Layout({
       </div>
 
       <main className="min-w-0 flex-1 px-4 pb-12 pt-28 md:ml-60 md:px-8 md:pt-8">
+        {(!isOnline || pendingWorkouts.length > 0) && (
+          <div
+            className={`mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-4 py-2.5 text-xs ${
+              !isOnline
+                ? "border-amber/30 bg-amber/[0.1] text-amber"
+                : pendingWorkouts.some((w) => w.lastError)
+                  ? "border-magenta/30 bg-magenta/[0.1] text-magenta"
+                  : "border-cyan/30 bg-cyan/[0.1] text-cyan"
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {!isOnline ? (
+                <CloudOff className="h-4 w-4 shrink-0" />
+              ) : (
+                <RefreshCw className={`h-4 w-4 shrink-0 ${syncing ? "animate-spin" : ""}`} />
+              )}
+              <span className="font-medium">
+                {!isOnline
+                  ? pendingWorkouts.length > 0
+                    ? `Offline · ${pendingWorkouts.length} workout${pendingWorkouts.length > 1 ? "s" : ""} saved locally — will sync automatically when back online.`
+                    : "Offline mode — workouts are saved locally and will sync automatically once online."
+                  : syncing
+                    ? `Syncing ${pendingWorkouts.length} offline workout${pendingWorkouts.length > 1 ? "s" : ""}...`
+                    : `${pendingWorkouts.length} workout${pendingWorkouts.length > 1 ? "s" : ""} pending sync${
+                        pendingWorkouts.find((w) => w.lastError)?.lastError
+                          ? ` (${pendingWorkouts.find((w) => w.lastError)?.lastError})`
+                          : ""
+                      }`}
+              </span>
+            </div>
+            {isOnline && pendingWorkouts.length > 0 && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void runSync()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-night-3/80 px-2.5 py-1 text-[11px] font-semibold text-cloud transition-colors hover:bg-white/10 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
+                Sync now
+              </button>
+            )}
+          </div>
+        )}
         {showResumeBanner && activeDraft && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lime/30 bg-lime/[0.08] px-4 py-3 shadow-[0_8px_24px_-12px_rgba(200,245,66,0.28)]">
             <div className="flex min-w-0 items-center gap-3">

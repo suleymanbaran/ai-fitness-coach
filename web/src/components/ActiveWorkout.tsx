@@ -25,6 +25,17 @@ import {
 import { api, ExerciseHistoryRow, PlannedExercise, Program, TodaySession, WorkoutTemplate } from "../api";
 import { todayISO } from "../hooks";
 import {
+  PendingWorkoutPayload,
+  enqueuePendingWorkout,
+  isNetworkLikeError,
+  loadCachedExerciseHistories,
+  mergeCachedExerciseHistories,
+  parseDecimalValue,
+  recordLocalHistoryFromPayload,
+  sanitizeDecimalInput,
+  sanitizeIntInput,
+} from "../offlineStore";
+import {
   ActiveExercise,
   ActiveSet,
   ActiveWorkoutDraft,
@@ -346,7 +357,7 @@ export default function ActiveWorkout({
   templates: WorkoutTemplate[];
   exerciseNames: string[];
   autoStart?: AutoStartIntent | null;
-  onSaved: () => void;
+  onSaved: (info?: { offlineQueued?: boolean }) => void;
   onTemplateCreated?: () => void;
   onActiveChange?: (active: boolean) => void;
 }) {
@@ -355,7 +366,9 @@ export default function ActiveWorkout({
   const draftRef = useRef<ActiveWorkoutDraft | null>(draft);
   const loadedUserIdRef = useRef<string>(userId);
   const pendingExitActionRef = useRef<(() => void) | null>(null);
-  const [historyMap, setHistoryMap] = useState<Record<string, HistorySnapshot>>({});
+  const [historyMap, setHistoryMap] = useState<Record<string, HistorySnapshot>>(() =>
+    loadCachedExerciseHistories(userId)
+  );
   const [now, setNow] = useState(() => Date.now());
   const [muted, setMuted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -411,7 +424,7 @@ export default function ActiveWorkout({
     draftRef.current = loaded;
     setDraft(loaded);
     setResumedBanner(Boolean(loaded));
-    setHistoryMap({});
+    setHistoryMap(loadCachedExerciseHistories(userId));
   }, [userId]);
 
   // Hide the "Resumed" pill after ~5 seconds.
@@ -499,11 +512,21 @@ export default function ActiveWorkout({
 
   const fetchHistories = useCallback(
     async (exerciseList: { name: string }[]) => {
+      const cached = loadCachedExerciseHistories(userId);
+      if (Object.keys(cached).length > 0) {
+        setHistoryMap((prev) => ({ ...cached, ...prev }));
+      }
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return cached;
+      }
+
       const unique = Array.from(new Set(exerciseList.map((e) => e.name.trim()).filter(Boolean)));
       const entries = await Promise.all(
         unique.map(async (name): Promise<[string, HistorySnapshot] | null> => {
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 2500);
           try {
-            const rows: ExerciseHistoryRow[] = await api.exerciseHistory(userId, name, 90);
+            const rows: ExerciseHistoryRow[] = await api.exerciseHistory(userId, name, 90, controller.signal);
             if (!rows.length) return null;
             const exact = rows.filter((r) => r.exercise.toLowerCase() === name.toLowerCase());
             const pool = exact.length ? exact : rows;
@@ -522,16 +545,20 @@ export default function ActiveWorkout({
               },
             ];
           } catch {
-            return null;
+            const fallback = cached[name.toLowerCase()];
+            return fallback ? [name.toLowerCase(), fallback] : null;
+          } finally {
+            window.clearTimeout(timer);
           }
         })
       );
-      const next: Record<string, HistorySnapshot> = {};
+      const fresh: Record<string, HistorySnapshot> = {};
       for (const entry of entries) {
-        if (entry) next[entry[0]] = entry[1];
+        if (entry) fresh[entry[0]] = entry[1];
       }
-      setHistoryMap((prev) => ({ ...prev, ...next }));
-      return next;
+      const merged = Object.keys(fresh).length > 0 ? mergeCachedExerciseHistories(userId, fresh) : cached;
+      setHistoryMap((prev) => ({ ...prev, ...merged }));
+      return merged;
     },
     [userId]
   );
@@ -983,7 +1010,7 @@ export default function ActiveWorkout({
     const onTouchStart = (e: TouchEvent) => {
       if (exitingRef.current || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select")) return;
+      if (target?.closest("input, textarea, select, [data-no-swipe]")) return;
       const touch = e.touches[0];
       active = true;
       startX = touch.clientX;
@@ -1290,12 +1317,17 @@ export default function ActiveWorkout({
       .map((ex) => {
         const doneSets = ex.sets
           .filter((s) => s.done)
-          .map((s) => ({
-            ...(s.reps !== "" ? { reps: Math.max(0, Math.round(Number(s.reps))) } : {}),
-            ...(s.weight_kg !== "" ? { weight_kg: Math.max(0, Number(s.weight_kg)) } : {}),
-            ...(s.rir !== "" ? { rir: Math.max(0, Math.min(10, Math.round(Number(s.rir)))) } : {}),
-            ...(s.rest_sec != null ? { rest_sec: Math.max(0, Math.min(3600, Math.round(s.rest_sec))) } : {}),
-          }))
+          .map((s) => {
+            const parsedWeight = parseDecimalValue(s.weight_kg);
+            const parsedReps = s.reps.trim() !== "" ? Number(s.reps) : NaN;
+            const parsedRir = s.rir.trim() !== "" ? Number(s.rir) : NaN;
+            return {
+              ...(Number.isFinite(parsedReps) ? { reps: Math.max(0, Math.min(200, Math.round(parsedReps))) } : {}),
+              ...(parsedWeight != null ? { weight_kg: Math.max(0, Math.min(1000, parsedWeight)) } : {}),
+              ...(Number.isFinite(parsedRir) ? { rir: Math.max(0, Math.min(10, Math.round(parsedRir))) } : {}),
+              ...(s.rest_sec != null ? { rest_sec: Math.max(0, Math.min(3600, Math.round(s.rest_sec))) } : {}),
+            };
+          })
           .filter((s) => Object.keys(s).length > 0);
         if (doneSets.length > 0) {
           return {
@@ -1322,25 +1354,44 @@ export default function ActiveWorkout({
       setError("Complete or explicitly skip at least one exercise before saving.");
       return;
     }
-    setBusy(true);
-    setError("");
-    try {
-      const durationMin = Math.max(1, Math.round((Date.now() - draft.startedAt) / 60000));
-      await api.logWorkout(userId, {
-        date: draft.date || todayISO(),
-        session_name: draft.sessionName,
-        exercises: cleanExercises,
-        duration_min: durationMin,
-        notes: draft.notes.trim() || null,
-      });
+
+    const durationMin = Math.max(1, Math.round((Date.now() - draft.startedAt) / 60000));
+    const payload: PendingWorkoutPayload = {
+      date: draft.date || todayISO(),
+      session_name: draft.sessionName,
+      exercises: cleanExercises,
+      duration_min: durationMin,
+      notes: draft.notes.trim() || null,
+    };
+
+    const finishLocally = (offlineQueued: boolean) => {
+      recordLocalHistoryFromPayload(userId, payload);
       clearWorkoutDraft(userId);
       draftRef.current = null;
       setDraft(null);
       setResumedBanner(false);
-      setHistoryMap({});
-      onSaved();
+      setHistoryMap(loadCachedExerciseHistories(userId));
+      onSaved({ offlineQueued });
+    };
+
+    setBusy(true);
+    setError("");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      enqueuePendingWorkout(userId, payload);
+      finishLocally(true);
+      setBusy(false);
+      return;
+    }
+    try {
+      await api.logWorkout(userId, payload as unknown as Record<string, unknown>);
+      finishLocally(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save workout");
+      if (isNetworkLikeError(err)) {
+        enqueuePendingWorkout(userId, payload);
+        finishLocally(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Could not save workout");
+      }
     } finally {
       setBusy(false);
     }
@@ -1748,13 +1799,13 @@ export default function ActiveWorkout({
   const ringCirc = 2 * Math.PI * ringRadius;
 
   const stepWeight = (delta: number) => {
-    const base = Number(currentSet.weight_kg);
-    const nextVal = Number.isFinite(base) ? Math.max(0, Math.round((base + delta) * 2) / 2) : Math.max(0, delta);
+    const base = parseDecimalValue(currentSet.weight_kg) ?? 0;
+    const nextVal = Math.max(0, Math.round((base + delta) * 2) / 2);
     patchActiveSet(draft.exerciseIdx, draft.setIdx, { weight_kg: String(nextVal) });
   };
   const stepReps = (delta: number) => {
-    const base = Number(currentSet.reps);
-    const nextVal = Number.isFinite(base) ? Math.max(0, Math.round(base + delta)) : Math.max(0, delta);
+    const base = parseInt(currentSet.reps, 10);
+    const nextVal = Number.isFinite(base) ? Math.max(0, base + delta) : Math.max(0, delta);
     patchActiveSet(draft.exerciseIdx, draft.setIdx, { reps: String(nextVal) });
   };
 
@@ -2167,28 +2218,44 @@ export default function ActiveWorkout({
                   </div>
                 )}
 
-                {/* Weight & Reps steppers — side-by-side even on mobile to keep the full card above the fold */}
-                <div className="mt-3.5 grid grid-cols-2 gap-2 sm:mt-5 sm:gap-3">
+                {/* Weight & Reps steppers — full-width stacked on mobile so inputs are spacious & never trigger swipes */}
+                <div data-no-swipe="true" className="mt-3.5 grid grid-cols-1 gap-2.5 sm:mt-5 sm:grid-cols-2 sm:gap-3">
                   <div className="rounded-2xl border border-white/[0.07] bg-night-3/65 p-2.5 sm:p-3">
                     <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-ash sm:mb-2">
                       Weight (kg)
                     </label>
-                    <div className="flex items-center gap-1 sm:gap-1.5">
-                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepWeight(-2.5)}>
-                        <Minus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        aria-label="Decrease weight by 2.5 kg"
+                        className="h-11 min-w-[48px] shrink-0 px-2.5 font-mono text-xs font-semibold"
+                        onClick={() => stepWeight(-2.5)}
+                      >
+                        -2.5
                       </Button>
-                      <Input
-                        type="number"
-                        step="0.5"
-                        min={0}
-                        max={1000}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        enterKeyHint="done"
+                        autoComplete="off"
+                        aria-label="Weight in kg"
                         placeholder="0"
                         value={currentSet.weight_kg}
-                        onChange={(e) => patchActiveSet(draft.exerciseIdx, draft.setIdx, { weight_kg: e.target.value })}
-                        className="border-transparent bg-transparent px-1 text-center font-grotesk text-xl font-bold tabular-nums focus:border-lime/40 sm:text-2xl"
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) =>
+                          patchActiveSet(draft.exerciseIdx, draft.setIdx, {
+                            weight_kg: sanitizeDecimalInput(e.target.value),
+                          })
+                        }
+                        className="h-11 min-w-0 flex-1 rounded-xl border border-white/[0.1] bg-night-2/90 px-2 text-center font-grotesk text-2xl font-bold text-cloud placeholder-ash tabular-nums outline-none transition-colors focus:border-lime/60 focus:ring-2 focus:ring-lime/20"
                       />
-                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepWeight(2.5)}>
-                        <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      <Button
+                        type="button"
+                        aria-label="Increase weight by 2.5 kg"
+                        className="h-11 min-w-[48px] shrink-0 px-2.5 font-mono text-xs font-semibold"
+                        onClick={() => stepWeight(2.5)}
+                      >
+                        +2.5
                       </Button>
                     </div>
                   </div>
@@ -2197,21 +2264,39 @@ export default function ActiveWorkout({
                     <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-ash sm:mb-2">
                       Reps
                     </label>
-                    <div className="flex items-center gap-1 sm:gap-1.5">
-                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepReps(-1)}>
-                        <Minus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        aria-label="Decrease reps by 1"
+                        className="flex h-11 min-w-[44px] shrink-0 items-center justify-center px-2.5"
+                        onClick={() => stepReps(-1)}
+                      >
+                        <Minus className="h-4 w-4" />
                       </Button>
-                      <Input
-                        type="number"
-                        min={0}
-                        max={200}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        enterKeyHint="done"
+                        autoComplete="off"
+                        aria-label="Reps"
                         placeholder="0"
                         value={currentSet.reps}
-                        onChange={(e) => patchActiveSet(draft.exerciseIdx, draft.setIdx, { reps: e.target.value })}
-                        className="border-transparent bg-transparent px-1 text-center font-grotesk text-xl font-bold tabular-nums focus:border-lime/40 sm:text-2xl"
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) =>
+                          patchActiveSet(draft.exerciseIdx, draft.setIdx, {
+                            reps: sanitizeIntInput(e.target.value),
+                          })
+                        }
+                        className="h-11 min-w-0 flex-1 rounded-xl border border-white/[0.1] bg-night-2/90 px-2 text-center font-grotesk text-2xl font-bold text-cloud placeholder-ash tabular-nums outline-none transition-colors focus:border-lime/60 focus:ring-2 focus:ring-lime/20"
                       />
-                      <Button type="button" className="px-2 py-2 sm:px-2.5 sm:py-2.5" onClick={() => stepReps(1)}>
-                        <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      <Button
+                        type="button"
+                        aria-label="Increase reps by 1"
+                        className="flex h-11 min-w-[44px] shrink-0 items-center justify-center px-2.5"
+                        onClick={() => stepReps(1)}
+                      >
+                        <Plus className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -2525,29 +2610,49 @@ export default function ActiveWorkout({
         {editingSetIdx != null && ex.sets[editingSetIdx] && (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-lime/35 bg-night-3 p-2.5 text-xs">
             <span className="font-semibold text-lime">Edit Set {editingSetIdx + 1}:</span>
-            <Input
-              type="number"
-              step="0.5"
-              className="w-20! py-1!"
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              className="w-20 rounded-lg border border-white/[0.1] bg-night-2 px-2 py-1.5 text-center font-mono text-base text-cloud outline-none focus:border-lime/60 sm:text-xs"
               value={ex.sets[editingSetIdx].weight_kg}
-              onChange={(e) => patchActiveSet(draft.exerciseIdx, editingSetIdx, { weight_kg: e.target.value })}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) =>
+                patchActiveSet(draft.exerciseIdx, editingSetIdx, {
+                  weight_kg: sanitizeDecimalInput(e.target.value),
+                })
+              }
               placeholder="kg"
             />
             <span className="text-ash">×</span>
-            <Input
-              type="number"
-              className="w-16! py-1!"
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="off"
+              className="w-16 rounded-lg border border-white/[0.1] bg-night-2 px-2 py-1.5 text-center font-mono text-base text-cloud outline-none focus:border-lime/60 sm:text-xs"
               value={ex.sets[editingSetIdx].reps}
-              onChange={(e) => patchActiveSet(draft.exerciseIdx, editingSetIdx, { reps: e.target.value })}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) =>
+                patchActiveSet(draft.exerciseIdx, editingSetIdx, {
+                  reps: sanitizeIntInput(e.target.value),
+                })
+              }
               placeholder="reps"
             />
-            <Input
-              type="number"
-              min={0}
-              max={10}
-              className="w-16! py-1!"
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="off"
+              className="w-16 rounded-lg border border-white/[0.1] bg-night-2 px-2 py-1.5 text-center font-mono text-base text-cloud outline-none focus:border-lime/60 sm:text-xs"
               value={ex.sets[editingSetIdx].rir}
-              onChange={(e) => patchActiveSet(draft.exerciseIdx, editingSetIdx, { rir: e.target.value })}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) =>
+                patchActiveSet(draft.exerciseIdx, editingSetIdx, {
+                  rir: sanitizeIntInput(e.target.value),
+                })
+              }
               placeholder="RIR"
             />
             <button type="button" onClick={() => setEditingSetIdx(null)} className="ml-auto text-ash hover:text-cloud">

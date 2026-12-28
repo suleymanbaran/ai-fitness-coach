@@ -304,7 +304,12 @@ export function setToken(token: string): void {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options?: { signal?: AbortSignal }
+): Promise<T> {
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -313,6 +318,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: options?.signal,
   });
   if (response.status === 204) return undefined as T;
   let payload: unknown = null;
@@ -403,8 +409,13 @@ export const api = {
   deleteRun: (id: string, runId: number) => request<void>("DELETE", `/users/${id}/runs/${runId}`),
   todaySession: (id: string) => request<TodaySession>("GET", `/users/${id}/session/today`),
   exerciseNames: (id: string, days = 90) => request<string[]>("GET", `/users/${id}/exercises?days=${days}`),
-  exerciseHistory: (id: string, name: string, days = 90) =>
-    request<ExerciseHistoryRow[]>("GET", `/users/${id}/exercises/history?name=${encodeURIComponent(name)}&days=${days}`),
+  exerciseHistory: (id: string, name: string, days = 90, signal?: AbortSignal) =>
+    request<ExerciseHistoryRow[]>(
+      "GET",
+      `/users/${id}/exercises/history?name=${encodeURIComponent(name)}&days=${days}`,
+      undefined,
+      signal ? { signal } : undefined
+    ),
   strengthSummary: (id: string, name: string, weeks = 8) =>
     request<StrengthSummary>("GET", `/users/${id}/exercises/strength?name=${encodeURIComponent(name)}&weeks=${weeks}`),
 

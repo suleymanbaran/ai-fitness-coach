@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ApiError, UserSummary, api, getToken, setToken } from "./api";
+import { loadCachedUsers, saveCachedUsers } from "./offlineStore";
 import Layout from "./components/Layout";
 import { Button, Card, Input } from "./components/ui";
 import Today from "./pages/Today";
@@ -59,6 +60,7 @@ export default function App() {
   const loadUsers = useCallback(async () => {
     try {
       const list = await api.users();
+      saveCachedUsers(list);
       setNeedsAuth(false);
       setError("");
       setUsers(list);
@@ -70,6 +72,18 @@ export default function App() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setNeedsAuth(true);
+        return;
+      }
+      const cached = loadCachedUsers();
+      if (cached.length > 0) {
+        setNeedsAuth(false);
+        setError("");
+        setUsers(cached);
+        setUserId((current) => {
+          const valid = cached.some((u) => u.user_id === current) ? current : (cached[0]?.user_id ?? "");
+          localStorage.setItem(USER_KEY, valid);
+          return valid;
+        });
       } else {
         setError(err instanceof Error ? err.message : "Cannot reach the API at this origin");
       }
@@ -79,6 +93,12 @@ export default function App() {
   useEffect(() => {
     void loadUsers();
   }, [loadUsers, reloadKey]);
+
+  useEffect(() => {
+    const onOnline = () => void loadUsers();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [loadUsers]);
 
   if (needsAuth) {
     return <SignIn onSignedIn={() => setReloadKey((k) => k + 1)} />;
