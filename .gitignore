@@ -17,3 +17,9 @@ web/dist/
 
 # Local-only reference material, not part of the project
 docs/AI_Engineer_Study_Guide.pdf
+
+# iOS / Swift build artifacts
+ios/**/.build/
+ios/**/.swiftpm/
+**/xcuserdata/
+DerivedData/

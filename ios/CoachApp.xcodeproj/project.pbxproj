@@ -1,0 +1,418 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		5B70AC412D391E210D7DC6B5 /* CoachCore in Frameworks */ = {isa = PBXBuildFile; productRef = 60F3BEEFB97FEB39352DB2E2 /* CoachCore */; };
+		AB2FC8F46F947CEFEBCD834B /* CoachCore in Frameworks */ = {isa = PBXBuildFile; productRef = C1D0DC7212848D3700B7BE80 /* CoachCore */; };
+		96A8BF1975CE399CFC898A9F /* CoachWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 990D2AAD1D6DA22607194139 /* CoachWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		12890C8C67747CC422AB7681 /* CoachApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7397F6149597389CABE48061 /* CoachApp.swift */; };
+		C5F784AFB6BF4D73CDFB6A4E /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9724E82A8041896F37FB3D90 /* DesignTokens.swift */; };
+		FCB81798B203138FFD4ABD7C /* RestNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A053777BF437AECFDBAA434D /* RestNotificationManager.swift */; };
+		DA7AE02DF928E439BE531AEC /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFBB472DC8FE2F9793A7DAB /* LiveActivityManager.swift */; };
+		54BF9D3FE0A1C5E0CC440FAB /* WorkoutViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C483AB24DE1DC639F16F40AA /* WorkoutViewModel.swift */; };
+		07FE650ECE85EFA8A0C1BE40 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8191C15DC5ECB6E368492AE /* RootView.swift */; };
+		9FB96BA0A1B17A1FFC8F7F71 /* WorkoutsHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */; };
+		A10C68207843CA381A6964E1 /* ActiveDeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */; };
+		C29568AC8B3B78FA50796B3F /* RestCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CED0C0877F897BA8D5F735 /* RestCardView.swift */; };
+		8F5595BDA7712A96678F0EB3 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4737072DBE18FD47B87FD7A3 /* SummaryView.swift */; };
+		B85327AAA5613F425B858709 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */; };
+		4327976D23C0B5F46C694BFA /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1817A9C175DF7472C2F02CA0 /* SettingsView.swift */; };
+		9C2D55537EE3424189E6501E /* CoachWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF49C3C04292BA0144DED132 /* CoachWidgetsBundle.swift */; };
+		935DCCB08E3BD395D9277F73 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5BBD9E4D3A8FF20781CCCB /* WorkoutLiveActivity.swift */; };
+		E553DA18AABB32A84C1CB88C /* AdvanceWorkoutIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BFAA2B5262A5D58FEFEA9D8 /* AdvanceWorkoutIntent.swift */; };
+		515442FF3CACCC484E9C416A /* AdjustRestIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16B0B2B1D2D0D92A8429B0C2 /* AdjustRestIntent.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F03DD6FC595A231FFB2E0705 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6A33516E6FC93207F3D68267;
+			remoteInfo = CoachWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		354DE1AFDDAA7FBB961D5290 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				96A8BF1975CE399CFC898A9F /* CoachWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		6892AF9ABF093F9D87EA19D6 /* CoachApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CoachApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		990D2AAD1D6DA22607194139 /* CoachWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CoachWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7397F6149597389CABE48061 /* CoachApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoachApp.swift; path = CoachApp/CoachApp.swift; sourceTree = SOURCE_ROOT; };
+		9724E82A8041896F37FB3D90 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DesignTokens.swift; path = CoachApp/Design/DesignTokens.swift; sourceTree = SOURCE_ROOT; };
+		A053777BF437AECFDBAA434D /* RestNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RestNotificationManager.swift; path = CoachApp/Services/RestNotificationManager.swift; sourceTree = SOURCE_ROOT; };
+		8CFBB472DC8FE2F9793A7DAB /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveActivityManager.swift; path = CoachApp/Services/LiveActivityManager.swift; sourceTree = SOURCE_ROOT; };
+		C483AB24DE1DC639F16F40AA /* WorkoutViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutViewModel.swift; path = CoachApp/Services/WorkoutViewModel.swift; sourceTree = SOURCE_ROOT; };
+		D8191C15DC5ECB6E368492AE /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RootView.swift; path = CoachApp/Views/RootView.swift; sourceTree = SOURCE_ROOT; };
+		505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutsHomeView.swift; path = CoachApp/Views/WorkoutsHomeView.swift; sourceTree = SOURCE_ROOT; };
+		9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActiveDeckView.swift; path = CoachApp/Views/ActiveDeckView.swift; sourceTree = SOURCE_ROOT; };
+		66CED0C0877F897BA8D5F735 /* RestCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RestCardView.swift; path = CoachApp/Views/RestCardView.swift; sourceTree = SOURCE_ROOT; };
+		4737072DBE18FD47B87FD7A3 /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SummaryView.swift; path = CoachApp/Views/SummaryView.swift; sourceTree = SOURCE_ROOT; };
+		D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HistoryView.swift; path = CoachApp/Views/HistoryView.swift; sourceTree = SOURCE_ROOT; };
+		1817A9C175DF7472C2F02CA0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsView.swift; path = CoachApp/Views/SettingsView.swift; sourceTree = SOURCE_ROOT; };
+		CF49C3C04292BA0144DED132 /* CoachWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoachWidgetsBundle.swift; path = CoachWidgets/CoachWidgetsBundle.swift; sourceTree = SOURCE_ROOT; };
+		3C5BBD9E4D3A8FF20781CCCB /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutLiveActivity.swift; path = CoachWidgets/WorkoutLiveActivity.swift; sourceTree = SOURCE_ROOT; };
+		7BFAA2B5262A5D58FEFEA9D8 /* AdvanceWorkoutIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AdvanceWorkoutIntent.swift; path = CoachWidgets/AdvanceWorkoutIntent.swift; sourceTree = SOURCE_ROOT; };
+		16B0B2B1D2D0D92A8429B0C2 /* AdjustRestIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AdjustRestIntent.swift; path = CoachWidgets/AdjustRestIntent.swift; sourceTree = SOURCE_ROOT; };
+		F78AE076C41BFF9D7DA796DE /* AppInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = AppInfo.plist; path = CoachApp/Info.plist; sourceTree = SOURCE_ROOT; };
+		1BE34CC041E2EFB865B873F1 /* CoachApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = CoachApp.entitlements; path = CoachApp/CoachApp.entitlements; sourceTree = SOURCE_ROOT; };
+		DE9B0C4711DE7926EEBFFCA5 /* WidgetsInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = WidgetsInfo.plist; path = CoachWidgets/Info.plist; sourceTree = SOURCE_ROOT; };
+		0E5F7D172B2E99D9590B7538 /* CoachWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = CoachWidgets.entitlements; path = CoachWidgets/CoachWidgets.entitlements; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F001BC2AF9EB5498B3360756 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5B70AC412D391E210D7DC6B5 /* CoachCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54D7CD08EF9E0098DB6289F7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AB2FC8F46F947CEFEBCD834B /* CoachCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		ADCF10F76EBF2A74473E9DC4 /* Coach */ = {
+			isa = PBXGroup;
+			children = (
+				16972B3A7498F05938DA88DF,
+				19CB63CEE516B56E9AA37442,
+				5151B46607EBC8890D8DFCC2,
+			);
+			name = Coach;
+			sourceTree = "<group>";
+		};
+		16972B3A7498F05938DA88DF /* CoachApp */ = {
+			isa = PBXGroup;
+			children = (
+				7397F6149597389CABE48061 /* CoachApp.swift */,
+				3A585FA15D66223CDC83266F,
+				6EE67047A4B2648DDBB08231,
+				58492F208780FA5EF3807E8F,
+				F78AE076C41BFF9D7DA796DE /* Info.plist */,
+				1BE34CC041E2EFB865B873F1 /* CoachApp.entitlements */,
+			);
+			name = CoachApp;
+			sourceTree = "<group>";
+		};
+		3A585FA15D66223CDC83266F /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				9724E82A8041896F37FB3D90 /* DesignTokens.swift */,
+			);
+			name = Design;
+			sourceTree = "<group>";
+		};
+		6EE67047A4B2648DDBB08231 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				A053777BF437AECFDBAA434D /* RestNotificationManager.swift */,
+				8CFBB472DC8FE2F9793A7DAB /* LiveActivityManager.swift */,
+				C483AB24DE1DC639F16F40AA /* WorkoutViewModel.swift */,
+			);
+			name = Services;
+			sourceTree = "<group>";
+		};
+		58492F208780FA5EF3807E8F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				D8191C15DC5ECB6E368492AE /* RootView.swift */,
+				505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */,
+				9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */,
+				66CED0C0877F897BA8D5F735 /* RestCardView.swift */,
+				4737072DBE18FD47B87FD7A3 /* SummaryView.swift */,
+				D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */,
+				1817A9C175DF7472C2F02CA0 /* SettingsView.swift */,
+			);
+			name = Views;
+			sourceTree = "<group>";
+		};
+		19CB63CEE516B56E9AA37442 /* CoachWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				CF49C3C04292BA0144DED132 /* CoachWidgetsBundle.swift */,
+				3C5BBD9E4D3A8FF20781CCCB /* WorkoutLiveActivity.swift */,
+				7BFAA2B5262A5D58FEFEA9D8 /* AdvanceWorkoutIntent.swift */,
+				16B0B2B1D2D0D92A8429B0C2 /* AdjustRestIntent.swift */,
+				DE9B0C4711DE7926EEBFFCA5 /* Info.plist */,
+				0E5F7D172B2E99D9590B7538 /* CoachWidgets.entitlements */,
+			);
+			name = CoachWidgets;
+			sourceTree = "<group>";
+		};
+		5151B46607EBC8890D8DFCC2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6892AF9ABF093F9D87EA19D6 /* CoachApp.app */,
+				990D2AAD1D6DA22607194139 /* CoachWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C9670BAD46526A96B9761B21 /* CoachApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 23746EFE221170E24101FE05 /* Build configuration list for PBXNativeTarget "CoachApp" */;
+			buildPhases = (
+				8682261519D15BD64A9E5D31 /* Sources */,
+				F001BC2AF9EB5498B3360756 /* Frameworks */,
+				E28FAD8F60ECDED9B4AD087A /* Resources */,
+				354DE1AFDDAA7FBB961D5290 /* Embed Foundation Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				802E5B15F21C64D8CD4086C5 /* PBXTargetDependency */,
+			);
+			name = CoachApp;
+			packageProductDependencies = (
+				60F3BEEFB97FEB39352DB2E2 /* CoachCore */,
+			);
+			productName = CoachApp;
+			productReference = 6892AF9ABF093F9D87EA19D6 /* CoachApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6A33516E6FC93207F3D68267 /* CoachWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 442EF1CEB3EF8828D302F2FC /* Build configuration list for PBXNativeTarget "CoachWidgets" */;
+			buildPhases = (
+				514EB7066279CA18C8C3369F /* Sources */,
+				54D7CD08EF9E0098DB6289F7 /* Frameworks */,
+				1E1E67C65E10140EDFF35308 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = CoachWidgets;
+			packageProductDependencies = (
+				C1D0DC7212848D3700B7BE80 /* CoachCore */,
+			);
+			productName = CoachWidgets;
+			productReference = 990D2AAD1D6DA22607194139 /* CoachWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1540;
+			};
+			buildConfigurationList = B0D3B7D22269663DD77FCD84 /* Build configuration list for PBXProject "CoachApp" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = tr;
+			hasScannedForEncodings = 0;
+			knownRegions = (tr, en, Base);
+			mainGroup = ADCF10F76EBF2A74473E9DC4;
+			packageReferences = (
+				FD07011D21D3E9B000F6AAA4 /* XCLocalSwiftPackageReference "CoachCore" */,
+			);
+			productRefGroup = 5151B46607EBC8890D8DFCC2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C9670BAD46526A96B9761B21 /* CoachApp */,
+				6A33516E6FC93207F3D68267 /* CoachWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E28FAD8F60ECDED9B4AD087A /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1E1E67C65E10140EDFF35308 /* Resources */ = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		8682261519D15BD64A9E5D31 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				12890C8C67747CC422AB7681 /* CoachApp.swift in Sources */,
+				C5F784AFB6BF4D73CDFB6A4E /* DesignTokens.swift in Sources */,
+				FCB81798B203138FFD4ABD7C /* RestNotificationManager.swift in Sources */,
+				DA7AE02DF928E439BE531AEC /* LiveActivityManager.swift in Sources */,
+				54BF9D3FE0A1C5E0CC440FAB /* WorkoutViewModel.swift in Sources */,
+				07FE650ECE85EFA8A0C1BE40 /* RootView.swift in Sources */,
+				9FB96BA0A1B17A1FFC8F7F71 /* WorkoutsHomeView.swift in Sources */,
+				A10C68207843CA381A6964E1 /* ActiveDeckView.swift in Sources */,
+				C29568AC8B3B78FA50796B3F /* RestCardView.swift in Sources */,
+				8F5595BDA7712A96678F0EB3 /* SummaryView.swift in Sources */,
+				B85327AAA5613F425B858709 /* HistoryView.swift in Sources */,
+				4327976D23C0B5F46C694BFA /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		514EB7066279CA18C8C3369F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9C2D55537EE3424189E6501E /* CoachWidgetsBundle.swift in Sources */,
+				935DCCB08E3BD395D9277F73 /* WorkoutLiveActivity.swift in Sources */,
+				E553DA18AABB32A84C1CB88C /* AdvanceWorkoutIntent.swift in Sources */,
+				515442FF3CACCC484E9C416A /* AdjustRestIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		802E5B15F21C64D8CD4086C5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6A33516E6FC93207F3D68267 /* CoachWidgets */;
+			targetProxy = F03DD6FC595A231FFB2E0705 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		EB6E5D967270059D7AFB70E6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E945B431F0654FF7B8A22491 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		164D612A53160728F50DE8A7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CoachApp/CoachApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CoachApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coach.fitness;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		3807E0A279164237B7D51745 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CoachApp/CoachApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CoachApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coach.fitness;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		49C4566CBC5014B2D8E32A8B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CoachWidgets/CoachWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CoachWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coach.fitness.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		E4B189FC29EC50AFFA24A88D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = CoachWidgets/CoachWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CoachWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.coach.fitness.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B0D3B7D22269663DD77FCD84 /* Build configuration list for PBXProject "CoachApp" */ = { isa = XCConfigurationList; buildConfigurations = (EB6E5D967270059D7AFB70E6, E945B431F0654FF7B8A22491); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		23746EFE221170E24101FE05 /* Build configuration list for PBXNativeTarget "CoachApp" */ = { isa = XCConfigurationList; buildConfigurations = (164D612A53160728F50DE8A7, 3807E0A279164237B7D51745); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		442EF1CEB3EF8828D302F2FC /* Build configuration list for PBXNativeTarget "CoachWidgets" */ = { isa = XCConfigurationList; buildConfigurations = (49C4566CBC5014B2D8E32A8B, E4B189FC29EC50AFFA24A88D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		FD07011D21D3E9B000F6AAA4 /* XCLocalSwiftPackageReference "CoachCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CoachCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		60F3BEEFB97FEB39352DB2E2 /* CoachCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD07011D21D3E9B000F6AAA4 /* XCLocalSwiftPackageReference "CoachCore" */;
+			productName = CoachCore;
+		};
+		C1D0DC7212848D3700B7BE80 /* CoachCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FD07011D21D3E9B000F6AAA4 /* XCLocalSwiftPackageReference "CoachCore" */;
+			productName = CoachCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}
