@@ -36,9 +36,9 @@ struct WorkoutsHomeView: View {
                 if let session = vm.todaySession, let spec = LaunchSpec.from(session: session) {
                     VStack(alignment: .leading, spacing: CoachTheme.spaceMD) {
                         HStack {
-                            StatusChip(text: "Bugün", tint: CoachTheme.volt)
+                            StatusChip(text: "Today", tint: CoachTheme.volt)
                             Spacer()
-                            Text("\(spec.exercises.count) hareket")
+                            Text("\(spec.exercises.count) exercises")
                                 .font(.system(size: 13, weight: .medium).monospacedDigit())
                                 .foregroundStyle(CoachTheme.inkMuted)
                         }
@@ -61,13 +61,13 @@ struct WorkoutsHomeView: View {
                                 }
                             }
                             if spec.exercises.count > 5 {
-                                Text("+\(spec.exercises.count - 5) hareket daha")
+                                Text("+\(spec.exercises.count - 5) more")
                                     .font(.system(size: 12))
                                     .foregroundStyle(CoachTheme.inkSubtle)
                             }
                         }
 
-                        CoachPrimaryButton(title: "Antrenmanı Başlat", systemImage: "play.fill") {
+                        CoachPrimaryButton(title: "Start Workout", systemImage: "play.fill") {
                             Task { await vm.startWorkout(spec) }
                         }
                         .padding(.top, 4)
@@ -84,15 +84,15 @@ struct WorkoutsHomeView: View {
                 // Active Program Days
                 if !vm.programDays.isEmpty {
                     VStack(alignment: .leading, spacing: CoachTheme.spaceMD) {
-                        Text(vm.activeTrainingProgram?.name ?? "Aktif program")
+                        Text(vm.activeTrainingProgram?.name ?? "Active program")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(CoachTheme.ink)
 
                         ForEach(vm.programDays, id: \.index) { item in
-                            if let spec = LaunchSpec.from(programDay: item.day, fallbackName: "Gün \(item.index + 1)") {
+                            if let spec = LaunchSpec.from(programDay: item.day, fallbackName: "Day \(item.index + 1)") {
                                 LauncherRow(
                                     title: spec.sessionName,
-                                    detail: "\(spec.exercises.count) hareket  \(item.day.focus ?? "")",
+                                    detail: "\(spec.exercises.count) exercises  \(item.day.focus ?? "")",
                                     accent: CoachTheme.volt
                                 ) {
                                     Task { await vm.startWorkout(spec) }
@@ -104,14 +104,14 @@ struct WorkoutsHomeView: View {
 
                 // Saved Templates
                 VStack(alignment: .leading, spacing: CoachTheme.spaceMD) {
-                    Text("Şablonlar")
+                    Text("Templates")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(CoachTheme.ink)
 
                     if vm.templates.isEmpty {
                         Text(vm.isOnline
-                             ? "Henüz şablon yok. Web arayüzünden PDF yükleyip şablon oluşturabilirsin."
-                             : "Önbellekte şablon bulunmuyor. İnternet varken bir kez yenile.")
+                             ? "No templates yet. Import a PDF on the web dashboard to generate templates."
+                             : "No cached templates. Refresh once while online.")
                             .font(.system(size: 14))
                             .foregroundStyle(CoachTheme.inkMuted)
                             .padding(18)
@@ -140,11 +140,21 @@ struct WorkoutsHomeView: View {
                 }
             }
             .padding(.horizontal, CoachTheme.spaceLG)
-            .padding(.vertical, CoachTheme.spaceLG)
+            .padding(.vertical, CoachTheme.spaceMD)
         }
         .background(CoachTheme.canvas.ignoresSafeArea())
-        .navigationTitle("Antrenman")
+        .navigationTitle("Workouts")
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    vm.showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(CoachTheme.inkMuted)
+                }
+            }
+        }
         .refreshable {
             await vm.refreshAll()
         }

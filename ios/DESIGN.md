@@ -58,7 +58,7 @@ Bu doküman, `Coach` iOS uygulamasının görsel yönünü, etkileşim fiziğini
 
 ## 5. Dil ve Mikro-Metin Kuralları
 
-- Tüm arayüz metinleri sade, doğal **Türkçe** ve **etken fiil** kullanır (`Seti Bitir`, `Sonraki Set`, `Alternatif Seç`, `Sona Al`, `Hareketi Geç`, `Şimdi Eşitle`, `Antrenmanı Kaydet`).
-- Hata mesajları özür dilemez; ne olduğunu ve en küçük çözümü söyler (`"Sunucuya ulaşılamadı. Antrenman telefona kaydedildi; internet gelince eşitlenecek."`).
+- Tüm arayüz metinleri, kilit ekranı kartları ve hata mesajları sade, doğal **İngilizce** ve **etken fiil** kullanır (`Complete Set`, `Next Set`, `Swap / Alt`, `Move later`, `Skip`, `Sync now`, `Save Workout`).
+- Hata mesajları özür dilemez; ne olduğunu ve en küçük çözümü söyler (`"Saved offline. It will sync automatically when you're back online."`).
 - Orta nokta (`·`) ve uzun tire (`—`) yalnızca doğal birim/set çiftlerinde (`Set 2 / 4`) kullanılır, etiket süslemesi için kullanılmaz.
 - Boş ekranlar yönlendirici tek bir aksiyon sunar.

@@ -4,6 +4,14 @@ import Network
 import Observation
 import UIKit
 
+enum AppTab: Hashable {
+    case today
+    case workouts
+    case nutrition
+    case calendar
+    case trends
+}
+
 @MainActor
 @Observable
 final class WorkoutViewModel {
@@ -13,8 +21,21 @@ final class WorkoutViewModel {
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.coach.network")
 
+    var selectedTab: AppTab = .today
+    var showSettings = false
+
     var config: ServerConfig
     var users: [UserSummary]
+    var userProfile: UserProfile?
+    var dayMetrics: [DayMetrics]
+    var intakeHistory: [DayIntake]
+    var selectedMealDate: String
+    var mealsForSelectedDate: [Meal]
+    var mealTemplates: [MealTemplate]
+    var runs: [RunOut]
+    var measurements: [MeasurementOut]
+    var integrations: [IntegrationStatus]
+
     var todaySession: TodaySession?
     var templates: [WorkoutTemplate]
     var activePrograms: [Program]
@@ -27,6 +48,8 @@ final class WorkoutViewModel {
     var isOnline = true
     var isRefreshing = false
     var isSyncing = false
+    var isSyncingWearables = false
+    var wearableSyncMessage: String?
     var isSaving = false
     var muted = false
     var keepScreenAwake = true
@@ -41,7 +64,17 @@ final class WorkoutViewModel {
         let cfg = store.loadConfig()
         self.config = cfg
         let uid = cfg.selectedUserId
+        let today = RestParser.todayISO()
+        self.selectedMealDate = today
         self.users = store.loadCachedUsers()
+        self.userProfile = store.loadUserProfile(userId: uid)
+        self.dayMetrics = store.loadDayMetrics(userId: uid)
+        self.intakeHistory = store.loadIntake(userId: uid)
+        self.mealsForSelectedDate = store.loadMeals(userId: uid, date: today)
+        self.mealTemplates = store.loadMealTemplates(userId: uid)
+        self.runs = store.loadRuns(userId: uid)
+        self.measurements = store.loadMeasurements(userId: uid)
+        self.integrations = store.loadIntegrations(userId: uid)
         self.todaySession = store.loadTodaySession(userId: uid)
         self.templates = store.loadTemplates(userId: uid)
         self.activePrograms = store.loadPrograms(userId: uid)
@@ -61,6 +94,29 @@ final class WorkoutViewModel {
 
     var activeTrainingProgram: Program? {
         activePrograms.first(where: { $0.kind == "training" })
+    }
+
+    var activeNutritionProgram: Program? {
+        activePrograms.first(where: { $0.kind == "nutrition" })
+    }
+
+    var nutritionTargets: NutritionTargets {
+        NutritionTargets.from(program: activeNutritionProgram)
+    }
+
+    var latestMetrics: DayMetrics? {
+        userProfile?.days.last ?? dayMetrics.last
+    }
+
+    var eatenTodayKcal: Int {
+        let today = RestParser.todayISO()
+        if let entry = intakeHistory.first(where: { $0.date == today }) {
+            return Int(entry.kcal.rounded())
+        }
+        if let cal = latestMetrics?.date == today ? latestMetrics?.caloriesKcal : nil {
+            return Int(cal.rounded())
+        }
+        return 0
     }
 
     var programDays: [(index: Int, day: ProgramDay)] {
@@ -96,7 +152,6 @@ final class WorkoutViewModel {
     }
 
     func handleSceneBecameActive() {
-        // Reload draft written by Lock Screen LiveActivityIntent actions.
         let diskDraft = store.loadActiveDraft()
         if diskDraft != draft {
             draft = diskDraft
@@ -123,7 +178,7 @@ final class WorkoutViewModel {
         next.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         next.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard next.isConfigured else {
-            errorMessage = "Sunucu adresi ve erişim token'ı gerekli."
+            errorMessage = "Server URL and access token are required."
             return false
         }
 
@@ -135,7 +190,7 @@ final class WorkoutViewModel {
         do {
             let fetchedUsers = try await client.fetchUsers()
             guard !fetchedUsers.isEmpty else {
-                errorMessage = "Sunucuda kayıtlı profil bulunamadı."
+                errorMessage = "No profiles found on this server."
                 return false
             }
             if !fetchedUsers.contains(where: { $0.userId == next.selectedUserId }) {
@@ -163,6 +218,14 @@ final class WorkoutViewModel {
 
     private func loadCachedUserData() {
         let uid = activeUserId
+        userProfile = store.loadUserProfile(userId: uid)
+        dayMetrics = store.loadDayMetrics(userId: uid)
+        intakeHistory = store.loadIntake(userId: uid)
+        mealsForSelectedDate = store.loadMeals(userId: uid, date: selectedMealDate)
+        mealTemplates = store.loadMealTemplates(userId: uid)
+        runs = store.loadRuns(userId: uid)
+        measurements = store.loadMeasurements(userId: uid)
+        integrations = store.loadIntegrations(userId: uid)
         todaySession = store.loadTodaySession(userId: uid)
         templates = store.loadTemplates(userId: uid)
         activePrograms = store.loadPrograms(userId: uid)
@@ -175,7 +238,7 @@ final class WorkoutViewModel {
     func refreshAll(silent: Bool = false) async {
         guard config.isConfigured else { return }
         if !isOnline {
-            if !silent { bannerMessage = "Çevrimdışı mod: önbellekteki program gösteriliyor." }
+            if !silent { bannerMessage = "Offline mode: showing cached data." }
             return
         }
         isRefreshing = true
@@ -184,13 +247,54 @@ final class WorkoutViewModel {
 
         let client = CoachAPIClient(config: config)
         let uid = activeUserId
+        let mealDate = selectedMealDate
 
+        async let profileTask = try? client.fetchUserProfile(userId: uid)
+        async let daysTask = try? client.fetchDays(userId: uid, days: 365)
+        async let intakeTask = try? client.fetchIntake(userId: uid, days: 365)
+        async let mealsTask = try? client.fetchMeals(userId: uid, date: mealDate)
+        async let mealTplTask = try? client.fetchMealTemplates(userId: uid)
+        async let runsTask = try? client.fetchRuns(userId: uid, days: 365)
+        async let measuresTask = try? client.fetchMeasurements(userId: uid, days: 90)
+        async let integTask = try? client.fetchIntegrations(userId: uid)
         async let todayTask = try? client.fetchTodaySession(userId: uid)
         async let tplTask = try? client.fetchWorkoutTemplates(userId: uid)
         async let progTask = try? client.fetchActivePrograms(userId: uid)
-        async let workTask = try? client.fetchWorkouts(userId: uid, days: 90)
+        async let workTask = try? client.fetchWorkouts(userId: uid, days: 365)
         async let nameTask = try? client.fetchExerciseNames(userId: uid, days: 365)
 
+        if let p = await profileTask {
+            userProfile = p
+            store.saveUserProfile(p, userId: uid)
+        }
+        if let d = await daysTask {
+            dayMetrics = d
+            store.saveDayMetrics(d, userId: uid)
+        }
+        if let i = await intakeTask {
+            intakeHistory = i
+            store.saveIntake(i, userId: uid)
+        }
+        if let m = await mealsTask, mealDate == selectedMealDate {
+            mealsForSelectedDate = m
+            store.saveMeals(m, userId: uid, date: mealDate)
+        }
+        if let mt = await mealTplTask {
+            mealTemplates = mt
+            store.saveMealTemplates(mt, userId: uid)
+        }
+        if let r = await runsTask {
+            runs = r
+            store.saveRuns(r, userId: uid)
+        }
+        if let ms = await measuresTask {
+            measurements = ms
+            store.saveMeasurements(ms, userId: uid)
+        }
+        if let ig = await integTask {
+            integrations = ig
+            store.saveIntegrations(ig, userId: uid)
+        }
         if let today = await todayTask {
             todaySession = today
             store.saveTodaySession(today, userId: uid)
@@ -214,6 +318,128 @@ final class WorkoutViewModel {
         await syncPending()
     }
 
+    func syncWearables() async {
+        guard config.isConfigured, isOnline, !isSyncingWearables else { return }
+        isSyncingWearables = true
+        wearableSyncMessage = nil
+        defer { isSyncingWearables = false }
+
+        let client = CoachAPIClient(config: config)
+        do {
+            let results = try await client.syncWearables(userId: activeUserId, days: 7)
+            if results.isEmpty {
+                wearableSyncMessage = "No connected wearables found."
+            } else {
+                wearableSyncMessage = results.map { r in
+                    if let err = r.error { return "\(r.provider): \(err)" }
+                    let runsText = r.runsNew > 0 ? " + \(r.runsNew) run\(r.runsNew > 1 ? "s" : "")" : ""
+                    return "\(r.provider.capitalized): \(r.daysUpdated) days\(runsText)"
+                }.joined(separator: " · ")
+            }
+            await refreshAll(silent: true)
+            CoachHaptics.success()
+        } catch {
+            wearableSyncMessage = error.localizedDescription
+            CoachHaptics.warning()
+        }
+    }
+
+    // MARK: - Nutrition Actions
+
+    func loadMeals(for date: String) async {
+        selectedMealDate = date
+        let uid = activeUserId
+        mealsForSelectedDate = store.loadMeals(userId: uid, date: date)
+        guard isOnline, config.isConfigured else { return }
+        let client = CoachAPIClient(config: config)
+        if let fresh = try? await client.fetchMeals(userId: uid, date: date), selectedMealDate == date {
+            mealsForSelectedDate = fresh
+            store.saveMeals(fresh, userId: uid, date: date)
+        }
+    }
+
+    func computeMeal(items: [MealComputeItemInput]) async throws -> MealComputeOut {
+        let client = CoachAPIClient(config: config)
+        return try await client.computeMeal(userId: activeUserId, items: items)
+    }
+
+    func logMeal(_ payload: MealCreateRequest) async throws {
+        let client = CoachAPIClient(config: config)
+        let uid = activeUserId
+        _ = try await client.logMeal(userId: uid, payload: payload)
+        let targetDate = payload.date ?? selectedMealDate
+        if let freshMeals = try? await client.fetchMeals(userId: uid, date: targetDate) {
+            if targetDate == selectedMealDate { mealsForSelectedDate = freshMeals }
+            store.saveMeals(freshMeals, userId: uid, date: targetDate)
+        }
+        if let freshIntake = try? await client.fetchIntake(userId: uid, days: 365) {
+            intakeHistory = freshIntake
+            store.saveIntake(freshIntake, userId: uid)
+        }
+        CoachHaptics.success()
+    }
+
+    func deleteMeal(_ mealId: Int) async {
+        guard isOnline, config.isConfigured else { return }
+        let client = CoachAPIClient(config: config)
+        let uid = activeUserId
+        do {
+            try await client.deleteMeal(userId: uid, mealId: mealId)
+            mealsForSelectedDate.removeAll { $0.id == mealId }
+            store.saveMeals(mealsForSelectedDate, userId: uid, date: selectedMealDate)
+            if let freshIntake = try? await client.fetchIntake(userId: uid, days: 365) {
+                intakeHistory = freshIntake
+                store.saveIntake(freshIntake, userId: uid)
+            }
+            CoachHaptics.selection()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func estimateMealPhoto(data: Data, mimeType: String = "image/jpeg") async throws -> PhotoEstimateOut {
+        let client = CoachAPIClient(config: config)
+        return try await client.photoMealEstimate(userId: activeUserId, imageData: data, mimeType: mimeType)
+    }
+
+    func logMealTemplate(_ template: MealTemplate, date: String, factor: Double = 1.0) async throws {
+        let client = CoachAPIClient(config: config)
+        let uid = activeUserId
+        _ = try await client.logMealTemplate(userId: uid, name: template.name, date: date, factor: factor)
+        await loadMeals(for: date)
+        if let freshIntake = try? await client.fetchIntake(userId: uid, days: 365) {
+            intakeHistory = freshIntake
+            store.saveIntake(freshIntake, userId: uid)
+        }
+        CoachHaptics.success()
+    }
+
+    // MARK: - Measurements & Progression
+
+    func saveMeasurement(date: String, weightKg: Double?, bodyFatPct: Double?, waistCm: Double?, notes: String?) async throws {
+        let client = CoachAPIClient(config: config)
+        let uid = activeUserId
+        let payload = MeasurementUpsertRequest(weightKg: weightKg, bodyFatPct: bodyFatPct, waistCm: waistCm, notes: notes)
+        _ = try await client.saveMeasurement(userId: uid, date: date, payload: payload)
+        if let fresh = try? await client.fetchMeasurements(userId: uid, days: 90) {
+            measurements = fresh
+            store.saveMeasurements(fresh, userId: uid)
+        }
+        if let profile = try? await client.fetchUserProfile(userId: uid) {
+            userProfile = profile
+            store.saveUserProfile(profile, userId: uid)
+        }
+        CoachHaptics.success()
+    }
+
+    func fetchExerciseHistoryRows(name: String, days: Int = 90) async -> [ExerciseHistoryRow] {
+        guard isOnline, config.isConfigured, !name.isEmpty else { return [] }
+        let client = CoachAPIClient(config: config)
+        return (try? await client.fetchExerciseHistory(userId: activeUserId, name: name, days: days, timeout: 10)) ?? []
+    }
+
+    // MARK: - Offline Workout Queue
+
     func syncPending() async {
         guard config.isConfigured, isOnline, !isSyncing else { return }
         let uid = activeUserId
@@ -231,8 +457,8 @@ final class WorkoutViewModel {
         let client = CoachAPIClient(config: config)
         let result = await syncManager.flush(userId: uid, using: client)
         if result.synced > 0 {
-            bannerMessage = "\(result.synced) antrenman sunucuya eşitlendi."
-            if let fresh = try? await client.fetchWorkouts(userId: uid, days: 90) {
+            bannerMessage = "Synced \(result.synced) workout\(result.synced > 1 ? "s" : "")."
+            if let fresh = try? await client.fetchWorkouts(userId: uid, days: 365) {
                 workouts = fresh
                 store.saveWorkouts(fresh, userId: uid)
             }
@@ -292,6 +518,7 @@ final class WorkoutViewModel {
         let mergedHistories = await fetchHistoriesFast(for: spec.exercises)
         let started = WorkoutEngine.startSession(userId: activeUserId, spec: spec, histories: mergedHistories)
         commitDraft(started)
+        selectedTab = .workouts
         CoachHaptics.impact(.medium)
     }
 
@@ -311,7 +538,7 @@ final class WorkoutViewModel {
         if syncRestNotification {
             if next.phase == .resting, let endAt = next.restEndAt {
                 let targetName = next.nextTarget.flatMap { next.exercises.indices.contains($0.exerciseIdx) ? next.exercises[$0.exerciseIdx].name : nil } ?? next.sessionName
-                let targetLabel = next.nextTarget.map { "Set \($0.setIdx + 1)" } ?? "Bitiş"
+                let targetLabel = next.nextTarget.map { "Set \($0.setIdx + 1)" } ?? "Finish"
                 RestNotificationManager.scheduleRestEnd(at: endAt, exerciseName: targetName, nextLabel: targetLabel)
             } else {
                 RestNotificationManager.cancelRestNotification()
@@ -498,7 +725,7 @@ final class WorkoutViewModel {
     func saveWorkout() async {
         guard let current = draft else { return }
         guard let payload = WorkoutEngine.buildWorkoutPayload(from: current) else {
-            errorMessage = "Kaydetmeden önce en az bir seti tamamla veya hareketi geç."
+            errorMessage = "Complete at least one set or skip an exercise before saving."
             return
         }
 
@@ -515,8 +742,8 @@ final class WorkoutViewModel {
             self.commitDraft(nil)
             CoachHaptics.success()
             self.bannerMessage = queued
-                ? "Antrenman telefona kaydedildi. İnternet gelince otomatik eşitlenecek."
-                : "Antrenman kaydedildi."
+                ? "Saved offline. It will sync automatically when you're back online."
+                : "Workout saved."
         }
 
         if !isOnline || !config.isConfigured {

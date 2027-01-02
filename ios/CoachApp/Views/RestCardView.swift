@@ -33,7 +33,7 @@ struct RestCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: overtime ? "bell.badge.fill" : "timer")
                     .font(.system(size: 14, weight: .semibold))
-                Text(overtime ? "Süre doldu" : "Dinlenme")
+                Text(overtime ? "Rest complete" : "Rest")
                     .font(.system(size: 14, weight: .semibold))
             }
             .foregroundStyle(ringColor)
@@ -51,7 +51,7 @@ struct RestCardView: View {
                     Text(overtime ? "+\(RestParser.formatClock(remainingSec))" : RestParser.formatClock(remainingSec))
                         .font(.system(size: 50, weight: .bold).monospacedDigit())
                         .foregroundStyle(overtime ? CoachTheme.alertCoral : CoachTheme.ink)
-                    Text("geçen \(RestParser.formatClock(elapsedSec))")
+                    Text("elapsed \(RestParser.formatClock(elapsedSec))")
                         .font(.system(size: 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(CoachTheme.inkMuted)
                 }
@@ -65,7 +65,7 @@ struct RestCardView: View {
                 RestDeltaButton(label: "+30s") { vm.adjustRest(30) }
             }
 
-            CoachPrimaryButton(title: "Sonraki Set", systemImage: "chevron.right", action: onAdvance)
+            CoachPrimaryButton(title: "Next Set", systemImage: "chevron.right", action: onAdvance)
         }
         .padding(22)
         .background(CoachTheme.surface)

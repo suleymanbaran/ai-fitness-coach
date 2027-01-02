@@ -18,11 +18,11 @@ enum WidgetNotificationHelper {
         let targetName = draft.nextTarget.flatMap {
             draft.exercises.indices.contains($0.exerciseIdx) ? draft.exercises[$0.exerciseIdx].name : nil
         } ?? draft.sessionName
-        let targetLabel = draft.nextTarget.map { "Set \($0.setIdx + 1)" } ?? "Bitiş"
+        let targetLabel = draft.nextTarget.map { "Set \($0.setIdx + 1)" } ?? "Finish"
 
         let content = UNMutableNotificationContent()
-        content.title = "Dinlenme bitti"
-        content.body = "Sıradaki: \(targetName) (\(targetLabel))"
+        content.title = "Rest complete"
+        content.body = "Next: \(targetName) (\(targetLabel))"
         content.sound = .default
         content.interruptionLevel = .timeSensitive
 
@@ -40,8 +40,8 @@ enum WidgetNotificationHelper {
 }
 
 struct AdvanceWorkoutIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Sonraki Sete Geç"
-    static var description = IntentDescription("Mevcut seti tamamlar veya dinlenmeyi bitirip sonraki sete geçer.")
+    static var title: LocalizedStringResource = "Next Set"
+    static var description = IntentDescription("Completes the current set or finishes rest and advances.")
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult {

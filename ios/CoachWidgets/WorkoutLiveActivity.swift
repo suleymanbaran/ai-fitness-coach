@@ -5,9 +5,9 @@ import SwiftUI
 import WidgetKit
 
 struct WorkoutLiveActivity: Widget {
-    private let volt = Color(red: 0.784, green: 0.961, blue: 0.259)     // #C8F542
-    private let cyan = Color(red: 0.220, green: 0.741, blue: 0.973)     // #38BDF8
-    private let canvas = Color(red: 0.055, green: 0.063, blue: 0.082)   // #0E1015
+    private let volt = Color(red: 0.784, green: 0.961, blue: 0.259)
+    private let cyan = Color(red: 0.220, green: 0.741, blue: 0.973)
+    private let canvas = Color(red: 0.055, green: 0.063, blue: 0.082)
     private let well = Color(red: 0.118, green: 0.133, blue: 0.169)
 
     var body: some WidgetConfiguration {
@@ -19,7 +19,7 @@ struct WorkoutLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(context.state.phase == "resting" ? "Dinlenme" : context.attributes.sessionName)
+                        Text(context.state.phase == "resting" ? "Rest" : context.attributes.sessionName)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(context.state.phase == "resting" ? cyan : volt)
                         Text(context.state.phase == "resting" ? context.state.nextExerciseName : context.state.exerciseName)
@@ -54,7 +54,7 @@ struct WorkoutLiveActivity: Widget {
                             .buttonStyle(.plain)
 
                             Button(intent: AdvanceWorkoutIntent()) {
-                                Text("Sonraki Set")
+                                Text("Next Set")
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(.black)
                                     .frame(maxWidth: .infinity, minHeight: 34)
@@ -68,7 +68,7 @@ struct WorkoutLiveActivity: Widget {
                                 .foregroundStyle(.white.opacity(0.8))
                             Spacer()
                             Button(intent: AdvanceWorkoutIntent()) {
-                                Text("Seti Bitir")
+                                Text("Complete Set")
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(.black)
                                     .padding(.horizontal, 14)
@@ -108,7 +108,7 @@ struct WorkoutLiveActivity: Widget {
                 HStack {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(volt)
-                    Text("Antrenman tamamlandı — kaydetmek için aç")
+                    Text("Workout complete — open to save")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer()
@@ -116,7 +116,7 @@ struct WorkoutLiveActivity: Widget {
             } else if context.state.phase == "resting" {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Sıradaki · \(context.state.nextSetLabel)")
+                        Text("Next · \(context.state.nextSetLabel)")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(cyan)
                         Text(context.state.nextExerciseName)
@@ -135,7 +135,7 @@ struct WorkoutLiveActivity: Widget {
 
                 HStack(spacing: 8) {
                     Button(intent: AdjustRestIntent(deltaSeconds: 15)) {
-                        Label("+15 sn", systemImage: "plus")
+                        Label("+15s", systemImage: "plus")
                             .font(.system(size: 14, weight: .bold).monospacedDigit())
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 38)
@@ -145,7 +145,7 @@ struct WorkoutLiveActivity: Widget {
                     .buttonStyle(.plain)
 
                     Button(intent: AdvanceWorkoutIntent()) {
-                        Label("Sonraki Set", systemImage: "chevron.right")
+                        Label("Next Set", systemImage: "chevron.right")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(maxWidth: .infinity, minHeight: 38)
@@ -170,7 +170,7 @@ struct WorkoutLiveActivity: Widget {
                     }
                     Spacer()
                     Button(intent: AdvanceWorkoutIntent()) {
-                        Text("Seti Bitir")
+                        Text("Complete Set")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 16)

@@ -20,6 +20,490 @@ public struct UserSummary: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct DayMetrics: Codable, Equatable, Identifiable, Sendable {
+    public let date: String
+    public let hrvMs: Double?
+    public let sleepScore: Double?
+    public let sleepMinutes: Double?
+    public let restingHrBpm: Double?
+    public let caloriesKcal: Double?
+    public let steps: Int?
+    public let activeKcal: Double?
+    public let totalKcal: Double?
+    public let sleepStages: [String: Double]?
+    public let hrvBaselineMs: Double?
+    public let sleepBaseline: Double?
+    public let sleepMinutesBaseline: Double?
+    public let restingHrBaselineBpm: Double?
+    public let baselineDays: Int
+
+    public var id: String { date }
+
+    /// Same 0.9 margin factor as the web dashboard (web/src/calories.ts).
+    public var adjustedTotalBurn: Int? {
+        guard let totalKcal else { return nil }
+        return Int((totalKcal * 0.9).rounded())
+    }
+
+    public var sleepHours: Double? {
+        guard let sleepMinutes else { return nil }
+        return sleepMinutes / 60.0
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case hrvMs = "hrv_ms"
+        case sleepScore = "sleep_score"
+        case sleepMinutes = "sleep_minutes"
+        case restingHrBpm = "resting_hr_bpm"
+        case caloriesKcal = "calories_kcal"
+        case steps
+        case activeKcal = "active_kcal"
+        case totalKcal = "total_kcal"
+        case sleepStages = "sleep_stages"
+        case hrvBaselineMs = "hrv_baseline_ms"
+        case sleepBaseline = "sleep_baseline"
+        case sleepMinutesBaseline = "sleep_minutes_baseline"
+        case restingHrBaselineBpm = "resting_hr_baseline_bpm"
+        case baselineDays = "baseline_days"
+    }
+
+    public init(
+        date: String,
+        hrvMs: Double? = nil,
+        sleepScore: Double? = nil,
+        sleepMinutes: Double? = nil,
+        restingHrBpm: Double? = nil,
+        caloriesKcal: Double? = nil,
+        steps: Int? = nil,
+        activeKcal: Double? = nil,
+        totalKcal: Double? = nil,
+        sleepStages: [String: Double]? = nil,
+        hrvBaselineMs: Double? = nil,
+        sleepBaseline: Double? = nil,
+        sleepMinutesBaseline: Double? = nil,
+        restingHrBaselineBpm: Double? = nil,
+        baselineDays: Int = 0
+    ) {
+        self.date = date
+        self.hrvMs = hrvMs
+        self.sleepScore = sleepScore
+        self.sleepMinutes = sleepMinutes
+        self.restingHrBpm = restingHrBpm
+        self.caloriesKcal = caloriesKcal
+        self.steps = steps
+        self.activeKcal = activeKcal
+        self.totalKcal = totalKcal
+        self.sleepStages = sleepStages
+        self.hrvBaselineMs = hrvBaselineMs
+        self.sleepBaseline = sleepBaseline
+        self.sleepMinutesBaseline = sleepMinutesBaseline
+        self.restingHrBaselineBpm = restingHrBaselineBpm
+        self.baselineDays = baselineDays
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.date = try c.decode(String.self, forKey: .date)
+        self.hrvMs = try c.decodeIfPresent(Double.self, forKey: .hrvMs)
+        self.sleepScore = try c.decodeIfPresent(Double.self, forKey: .sleepScore)
+        self.sleepMinutes = try c.decodeIfPresent(Double.self, forKey: .sleepMinutes)
+        self.restingHrBpm = try c.decodeIfPresent(Double.self, forKey: .restingHrBpm)
+        self.caloriesKcal = try c.decodeIfPresent(Double.self, forKey: .caloriesKcal)
+        if let intSteps = try? c.decodeIfPresent(Int.self, forKey: .steps) {
+            self.steps = intSteps
+        } else if let dblSteps = try? c.decodeIfPresent(Double.self, forKey: .steps) {
+            self.steps = Int(dblSteps.rounded())
+        } else {
+            self.steps = nil
+        }
+        self.activeKcal = try c.decodeIfPresent(Double.self, forKey: .activeKcal)
+        self.totalKcal = try c.decodeIfPresent(Double.self, forKey: .totalKcal)
+        self.sleepStages = try c.decodeIfPresent([String: Double].self, forKey: .sleepStages)
+        self.hrvBaselineMs = try c.decodeIfPresent(Double.self, forKey: .hrvBaselineMs)
+        self.sleepBaseline = try c.decodeIfPresent(Double.self, forKey: .sleepBaseline)
+        self.sleepMinutesBaseline = try c.decodeIfPresent(Double.self, forKey: .sleepMinutesBaseline)
+        self.restingHrBaselineBpm = try c.decodeIfPresent(Double.self, forKey: .restingHrBaselineBpm)
+        self.baselineDays = try c.decodeIfPresent(Int.self, forKey: .baselineDays) ?? 0
+    }
+}
+
+public struct UserProfile: Codable, Equatable, Sendable {
+    public let userId: String
+    public let name: String
+    public let age: Int?
+    public let weightKg: Double?
+    public let heightCm: Double?
+    public let goal: String
+    public let days: [DayMetrics]
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case name, age, goal, days
+        case weightKg = "weight_kg"
+        case heightCm = "height_cm"
+    }
+
+    public var estimatedBmr: Int? {
+        guard let age, let weightKg, let heightCm else { return nil }
+        return Int((10 * weightKg + 6.25 * heightCm - 5 * Double(age) + 5).rounded())
+    }
+}
+
+// MARK: - Nutrition
+
+public struct Meal: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let date: String
+    public let meal: String
+    public let description: String
+    public let servings: Double
+    public let kcal: Double
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
+    public let source: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, meal, description, servings, kcal, source
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+
+    public init(
+        id: Int,
+        date: String,
+        meal: String,
+        description: String,
+        servings: Double = 1.0,
+        kcal: Double,
+        proteinG: Double? = nil,
+        carbsG: Double? = nil,
+        fatG: Double? = nil,
+        fiberG: Double? = nil,
+        source: String = "manual"
+    ) {
+        self.id = id
+        self.date = date
+        self.meal = meal
+        self.description = description
+        self.servings = servings
+        self.kcal = kcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fiberG = fiberG
+        self.source = source
+    }
+}
+
+public struct MealCreateRequest: Codable, Equatable, Sendable {
+    public let date: String?
+    public let meal: String
+    public let description: String
+    public let servings: Double
+    public let kcal: Int
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case date, meal, description, servings, kcal
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+
+    public init(
+        date: String? = nil,
+        meal: String,
+        description: String,
+        servings: Double = 1.0,
+        kcal: Int,
+        proteinG: Double? = nil,
+        carbsG: Double? = nil,
+        fatG: Double? = nil,
+        fiberG: Double? = nil
+    ) {
+        self.date = date
+        self.meal = meal
+        self.description = description
+        self.servings = servings
+        self.kcal = kcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fiberG = fiberG
+    }
+}
+
+public struct MealComputeItemInput: Codable, Equatable, Sendable {
+    public let name: String
+    public let grams: Double
+
+    public init(name: String, grams: Double) {
+        self.name = name
+        self.grams = grams
+    }
+}
+
+public struct ResolvedFoodItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { "\(name)-\(grams)-\(kcal)" }
+    public let name: String
+    public let grams: Double
+    public let kcal: Double
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
+    public let source: String
+
+    enum CodingKeys: String, CodingKey {
+        case name, grams, kcal, source
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+}
+
+public struct MealComputeOut: Codable, Equatable, Sendable {
+    public let items: [ResolvedFoodItem]
+    public let totalKcal: Double
+    public let totalProteinG: Double
+    public let totalCarbsG: Double
+    public let totalFatG: Double
+    public let totalFiberG: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case totalKcal = "total_kcal"
+        case totalProteinG = "total_protein_g"
+        case totalCarbsG = "total_carbs_g"
+        case totalFatG = "total_fat_g"
+        case totalFiberG = "total_fiber_g"
+    }
+}
+
+public struct PhotoEstimateItem: Codable, Equatable, Sendable {
+    public var name: String
+    public var grams: Double
+    public var kcal: Double
+    public var proteinG: Double?
+    public var carbsG: Double?
+    public var fatG: Double?
+    public var fiberG: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case name, grams, kcal
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+}
+
+public struct PhotoEstimateOut: Codable, Equatable, Sendable {
+    public let items: [PhotoEstimateItem]
+    public let uncertainty: String
+}
+
+public struct DayIntake: Codable, Equatable, Identifiable, Sendable {
+    public let date: String
+    public let kcal: Double
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
+    public let entries: Int
+
+    public var id: String { date }
+
+    enum CodingKeys: String, CodingKey {
+        case date, kcal, entries
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+
+    public init(
+        date: String,
+        kcal: Double,
+        proteinG: Double? = nil,
+        carbsG: Double? = nil,
+        fatG: Double? = nil,
+        fiberG: Double? = nil,
+        entries: Int = 0
+    ) {
+        self.date = date
+        self.kcal = kcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fiberG = fiberG
+        self.entries = entries
+    }
+}
+
+public struct MealTemplateItem: Codable, Equatable, Sendable {
+    public let description: String
+    public let servings: Double
+    public let kcal: Double
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case description, servings, kcal
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
+    }
+}
+
+public struct MealTemplate: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let meal: String
+    public let items: [MealTemplateItem]
+    public let totalKcal: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, meal, items
+        case totalKcal = "total_kcal"
+    }
+}
+
+// MARK: - Cardio, Measurements & Integrations
+
+public struct RunOut: Codable, Equatable, Identifiable, Sendable {
+    public let id: Int
+    public let date: String
+    public let distanceKm: Double
+    public let durationMin: Double
+    public let avgHrBpm: Int?
+    public let source: String
+    public let notes: String?
+    public let paceMinPerKm: Double
+    public let est5kMin: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, source, notes
+        case distanceKm = "distance_km"
+        case durationMin = "duration_min"
+        case avgHrBpm = "avg_hr_bpm"
+        case paceMinPerKm = "pace_min_per_km"
+        case est5kMin = "est_5k_min"
+    }
+
+    public init(
+        id: Int,
+        date: String,
+        distanceKm: Double,
+        durationMin: Double,
+        avgHrBpm: Int? = nil,
+        source: String = "manual",
+        notes: String? = nil,
+        paceMinPerKm: Double,
+        est5kMin: Double
+    ) {
+        self.id = id
+        self.date = date
+        self.distanceKm = distanceKm
+        self.durationMin = durationMin
+        self.avgHrBpm = avgHrBpm
+        self.source = source
+        self.notes = notes
+        self.paceMinPerKm = paceMinPerKm
+        self.est5kMin = est5kMin
+    }
+}
+
+public struct MeasurementOut: Codable, Equatable, Identifiable, Sendable {
+    public let date: String
+    public let weightKg: Double?
+    public let bodyFatPct: Double?
+    public let waistCm: Double?
+    public let chestCm: Double?
+    public let armCm: Double?
+    public let thighCm: Double?
+    public let source: String
+    public let notes: String?
+
+    public var id: String { date }
+
+    enum CodingKeys: String, CodingKey {
+        case date, source, notes
+        case weightKg = "weight_kg"
+        case bodyFatPct = "body_fat_pct"
+        case waistCm = "waist_cm"
+        case chestCm = "chest_cm"
+        case armCm = "arm_cm"
+        case thighCm = "thigh_cm"
+    }
+}
+
+public struct MeasurementUpsertRequest: Codable, Equatable, Sendable {
+    public let weightKg: Double?
+    public let bodyFatPct: Double?
+    public let waistCm: Double?
+    public let notes: String?
+
+    enum CodingKeys: String, CodingKey {
+        case weightKg = "weight_kg"
+        case bodyFatPct = "body_fat_pct"
+        case waistCm = "waist_cm"
+        case notes
+    }
+
+    public init(weightKg: Double? = nil, bodyFatPct: Double? = nil, waistCm: Double? = nil, notes: String? = nil) {
+        self.weightKg = weightKg
+        self.bodyFatPct = bodyFatPct
+        self.waistCm = waistCm
+        self.notes = notes
+    }
+}
+
+public struct IntegrationStatus: Codable, Equatable, Identifiable, Sendable {
+    public let provider: String
+    public let configured: Bool
+    public let connected: Bool
+    public let lastSyncedAt: String?
+    public let lastError: String?
+
+    public var id: String { provider }
+
+    enum CodingKeys: String, CodingKey {
+        case provider, configured, connected
+        case lastSyncedAt = "last_synced_at"
+        case lastError = "last_error"
+    }
+}
+
+public struct SyncProviderResult: Codable, Equatable, Sendable {
+    public let provider: String
+    public let daysUpdated: Int
+    public let error: String?
+    public let reconnect: Bool
+    public let runsNew: Int
+
+    enum CodingKeys: String, CodingKey {
+        case provider, error, reconnect
+        case daysUpdated = "days_updated"
+        case runsNew = "runs_new"
+    }
+}
+
+// MARK: - Training Programs & Workouts
+
 public struct PlannedExercise: Codable, Equatable, Sendable {
     public let name: String
     public let sets: Int
@@ -53,7 +537,7 @@ public struct PlannedExercise: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Hareket"
+        self.name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Exercise"
         self.sets = try c.decodeIfPresent(Int.self, forKey: .sets) ?? 3
         self.reps = try c.decodeIfPresent(String.self, forKey: .reps) ?? "8"
         self.weightGuidance = try c.decodeIfPresent(String.self, forKey: .weightGuidance)
@@ -135,18 +619,35 @@ public struct ProgramWeek: Codable, Equatable, Sendable {
 
 public struct ProgramPayload: Codable, Equatable, Sendable {
     public let weeks: [ProgramWeek]?
+    public let targetKcal: Double?
+    public let proteinG: Double?
+    public let carbsG: Double?
+    public let fatG: Double?
+    public let fiberG: Double?
 
-    public init(weeks: [ProgramWeek]? = nil) {
+    public init(
+        weeks: [ProgramWeek]? = nil,
+        targetKcal: Double? = nil,
+        proteinG: Double? = nil,
+        carbsG: Double? = nil,
+        fatG: Double? = nil,
+        fiberG: Double? = nil
+    ) {
         self.weeks = weeks
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.weeks = try c.decodeIfPresent([ProgramWeek].self, forKey: .weeks)
+        self.targetKcal = targetKcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fiberG = fiberG
     }
 
     enum CodingKeys: String, CodingKey {
         case weeks
+        case targetKcal = "target_kcal"
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fiberG = "fiber_g"
     }
 }
 
@@ -178,6 +679,33 @@ public struct Program: Codable, Equatable, Identifiable, Sendable {
         self.summary = summary
         self.rationale = rationale
         self.payload = payload
+    }
+}
+
+public struct NutritionTargets: Equatable, Sendable {
+    public let kcal: Int?
+    public let proteinG: Int?
+    public let carbsG: Int?
+    public let fatG: Int?
+    public let fiberG: Int?
+
+    public init(kcal: Int? = nil, proteinG: Int? = nil, carbsG: Int? = nil, fatG: Int? = nil, fiberG: Int? = nil) {
+        self.kcal = kcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fiberG = fiberG
+    }
+
+    public static func from(program: Program?) -> NutritionTargets {
+        guard let p = program?.payload else { return NutritionTargets() }
+        return NutritionTargets(
+            kcal: p.targetKcal.map { Int($0.rounded()) },
+            proteinG: p.proteinG.map { Int($0.rounded()) },
+            carbsG: p.carbsG.map { Int($0.rounded()) },
+            fatG: p.fatG.map { Int($0.rounded()) },
+            fiberG: p.fiberG.map { Int($0.rounded()) }
+        )
     }
 }
 
@@ -426,5 +954,66 @@ public struct ServerConfig: Codable, Equatable, Sendable {
             trimmed = "https://" + trimmed
         }
         return trimmed
+    }
+}
+
+// MARK: - Calendar Helper (mirrors web/src/pages/CalendarPage.tsx)
+
+public enum CalendarHelper {
+    private static let trMonths = ["oca", "şub", "mar", "nis", "may", "haz", "tem", "ağu", "eyl", "eki", "kas", "ara"]
+    private static let enMonths = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    private static let dayMonthRegex = try! NSRegularExpression(
+        pattern: #"(\d{1,2})\s+([a-zçğıöşü]{3,9})"#,
+        options: [.caseInsensitive]
+    )
+    private static let monthDayRegex = try! NSRegularExpression(
+        pattern: #"([a-zçğıöşü]{3,9})\.?\s+(\d{1,2})"#,
+        options: [.caseInsensitive]
+    )
+
+    public static func parsePlanDate(_ name: String?) -> (month: Int, day: Int)? {
+        guard let name, !name.isEmpty else { return nil }
+        let s = name.lowercased()
+        let range = NSRange(s.startIndex..<s.endIndex, in: s)
+
+        func monthIndex(_ token: String) -> Int? {
+            let prefix = String(token.prefix(3))
+            if let i = trMonths.firstIndex(of: prefix) { return i + 1 }
+            if let i = enMonths.firstIndex(of: prefix) { return i + 1 }
+            return nil
+        }
+
+        if let m = dayMonthRegex.firstMatch(in: s, range: range),
+           let dr = Range(m.range(at: 1), in: s),
+           let mr = Range(m.range(at: 2), in: s),
+           let day = Int(s[dr]),
+           let month = monthIndex(String(s[mr])) {
+            return (month, day)
+        }
+        if let m = monthDayRegex.firstMatch(in: s, range: range),
+           let mr = Range(m.range(at: 1), in: s),
+           let dr = Range(m.range(at: 2), in: s),
+           let month = monthIndex(String(s[mr])),
+           let day = Int(s[dr]) {
+            return (month, day)
+        }
+        return nil
+    }
+
+    public static func planDay(for date: Date, in planDays: [ProgramDay], calendar: Calendar = .current) -> ProgramDay? {
+        guard planDays.count == 7 else { return nil }
+        let parsed = planDays.map { parsePlanDate($0.name) }
+        let hasDates = parsed.contains { $0 != nil }
+        if hasDates {
+            let comps = calendar.dateComponents([.month, .day], from: date)
+            guard let m = comps.month, let d = comps.day else { return nil }
+            if let idx = parsed.firstIndex(where: { $0?.month == m && $0?.day == d }) {
+                return planDays[idx]
+            }
+            return nil
+        }
+        let weekday = calendar.component(.weekday, from: date) // 1 = Sun ... 7 = Sat
+        let mondayZeroIdx = (weekday + 5) % 7
+        return planDays.indices.contains(mondayZeroIdx) ? planDays[mondayZeroIdx] : nil
     }
 }

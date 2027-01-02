@@ -47,21 +47,17 @@ struct ActiveDeckView: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let now = timeline.date
             VStack(spacing: CoachTheme.spaceMD) {
-                // Compact top HUD
                 topHUD(now: now)
                     .padding(.horizontal, CoachTheme.spaceLG)
 
-                // Segmented per-exercise progress bar (tappable)
                 segmentedProgressBar
                     .padding(.horizontal, CoachTheme.spaceLG)
 
-                // Horizontal Card Stack Stage (Hero + Right Peek Card)
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: CoachTheme.spaceMD) {
                         cardStage(now: now)
                             .padding(.top, 2)
 
-                        // Bottom exercise pills & completed sets rail
                         bottomDeckRail
                             .padding(.horizontal, CoachTheme.spaceLG)
                             .padding(.bottom, CoachTheme.spaceXL)
@@ -103,15 +99,13 @@ struct ActiveDeckView: View {
                 }
             }
         }
-        .alert("Antrenmanı sil?", isPresented: $showDiscardAlert) {
-            Button("Vazgeç", role: .cancel) {}
-            Button("Sil", role: .destructive) { vm.discardWorkout() }
+        .alert("Discard workout?", isPresented: $showDiscardAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard", role: .destructive) { vm.discardWorkout() }
         } message: {
-            Text("Bu oturum kaydedilmeden silinecek.")
+            Text("This session will be deleted without saving.")
         }
     }
-
-    // MARK: - Top HUD
 
     private func topHUD(now: Date) -> some View {
         let elapsed = max(0, Int(now.timeIntervalSince(draft.startedAt)))
@@ -138,7 +132,7 @@ struct ActiveDeckView: View {
                     .foregroundStyle(vm.keepScreenAwake ? CoachTheme.volt : CoachTheme.inkSubtle)
                     .frame(width: 34, height: 34)
             }
-            .accessibilityLabel(vm.keepScreenAwake ? "Ekran açık tutmayı kapat" : "Ekranı açık tut")
+            .accessibilityLabel(vm.keepScreenAwake ? "Allow screen sleep" : "Keep screen awake")
 
             Button {
                 vm.toggleMute()
@@ -148,12 +142,12 @@ struct ActiveDeckView: View {
                     .foregroundStyle(vm.muted ? CoachTheme.inkSubtle : CoachTheme.inkMuted)
                     .frame(width: 34, height: 34)
             }
-            .accessibilityLabel(vm.muted ? "Sesi aç" : "Sesi kapat")
+            .accessibilityLabel(vm.muted ? "Unmute chime" : "Mute chime")
 
             Button {
                 vm.goToSummary()
             } label: {
-                Text("Bitir")
+                Text("Finish")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(CoachTheme.ink)
                     .padding(.horizontal, 12)
@@ -168,8 +162,6 @@ struct ActiveDeckView: View {
             .buttonStyle(InstrumentPressStyle())
         }
     }
-
-    // MARK: - Segmented Per-Exercise Progress Bar
 
     private var segmentedProgressBar: some View {
         HStack(spacing: 5) {
@@ -200,18 +192,15 @@ struct ActiveDeckView: View {
                     .frame(minHeight: 20)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(ex.name), \(done)/\(total) set")
+                .accessibilityLabel("\(ex.name), \(done)/\(total) sets")
             }
         }
     }
-
-    // MARK: - Card Stage (Hero + Right Peek)
 
     private func cardStage(now: Date) -> some View {
         GeometryReader { geo in
             let heroWidth = min(geo.size.width * 0.84, 420)
             let peekWidth = max(120, geo.size.width * 0.56)
-            let stageLeading: CGFloat = 16
 
             HStack(alignment: .top, spacing: 12) {
                 ZStack(alignment: .top) {
@@ -223,10 +212,9 @@ struct ActiveDeckView: View {
                         liftingHeroCard(ex: ex, currentSet: currentSet)
                     }
 
-                    // Swipe status stamps
                     if dragX < -36 {
                         StatusChip(
-                            text: draft.phase == .resting ? "SONRAKİ SET" : "SET BİTTİ",
+                            text: draft.phase == .resting ? "NEXT SET" : "SET DONE",
                             tint: CoachTheme.volt
                         )
                         .opacity(Double(min(1, (abs(dragX) - 36) / 60)))
@@ -234,7 +222,7 @@ struct ActiveDeckView: View {
                         .padding(18)
                         .allowsHitTesting(false)
                     } else if dragX > 36 && draft.phase == .lifting {
-                        StatusChip(text: "SETİ GEÇ", tint: CoachTheme.alertCoral)
+                        StatusChip(text: "SKIP", tint: CoachTheme.alertCoral)
                             .opacity(Double(min(1, (abs(dragX) - 36) / 60)))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(18)
@@ -247,7 +235,6 @@ struct ActiveDeckView: View {
                 .opacity(exitDirection == 0 ? 1 : 0)
                 .gesture(swipeGesture)
 
-                // Right Peeking Next Card (linked to drag progress)
                 peekCard
                     .frame(width: peekWidth)
                     .scaleEffect(0.92 + (0.08 * swipeProgress), anchor: .leading)
@@ -261,7 +248,7 @@ struct ActiveDeckView: View {
                         }
                     }
             }
-            .padding(.leading, stageLeading)
+            .padding(.leading, 16)
         }
         .frame(height: draft.phase == .resting ? 445 : 535)
         .clipped()
@@ -272,7 +259,6 @@ struct ActiveDeckView: View {
             .onChanged { value in
                 guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 let raw = value.translation.width
-                // Gently rubber-band right swipe during resting since skip doesn't apply.
                 let effective = (draft.phase == .resting && raw > 0) ? raw * 0.2 : raw
                 dragX = effective
 
@@ -325,15 +311,12 @@ struct ActiveDeckView: View {
         }
     }
 
-    // MARK: - Active Set Hero Card
-
     private func liftingHeroCard(ex: ActiveExercise, currentSet: ActiveSet) -> some View {
         let snap = vm.histories[ex.name.lowercased()]
         let prevSet = snap.flatMap { s in s.lastSets.indices.contains(draft.setIdx) ? s.lastSets[draft.setIdx] : s.lastSets.last }
         let hasMoreOpen = upcomingRef != nil
 
         return VStack(alignment: .leading, spacing: 14) {
-            // Header
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     StatusChip(text: "Set \(draft.setIdx + 1) / \(ex.sets.count)", tint: CoachTheme.volt)
@@ -341,12 +324,12 @@ struct ActiveDeckView: View {
                         Button {
                             vm.revertSwap()
                         } label: {
-                            StatusChip(text: "ALT (geri al)", tint: CoachTheme.queueAmber)
+                            StatusChip(text: "ALT (undo)", tint: CoachTheme.queueAmber)
                         }
                         .buttonStyle(.plain)
                     }
                     Spacer()
-                    Text("Hedef \(ex.targetReps)")
+                    Text("Target \(ex.targetReps)")
                         .font(.system(size: 13, weight: .medium).monospacedDigit())
                         .foregroundStyle(CoachTheme.inkMuted)
                 }
@@ -362,28 +345,26 @@ struct ActiveDeckView: View {
                     let r = prevSet.reps.map(String.init) ?? "?"
                     let rir = prevSet.rir.map { " RIR \($0)" } ?? ""
                     let pr = snap?.prWeight.map { "  PR \(RestParser.formatWeight($0)) kg" } ?? ""
-                    Text("Son: \(w) kg × \(r)\(rir)\(pr)")
+                    Text("Last: \(w) kg × \(r)\(rir)\(pr)")
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(CoachTheme.inkMuted)
                 }
             }
 
-            // Quick gym-floor flexibility row
             HStack(spacing: 8) {
-                MiniActionButton(title: "Alternatif", icon: "arrow.left.arrow.right") {
+                MiniActionButton(title: "Swap / Alt", icon: "arrow.left.arrow.right") {
                     showSwapSheet = true
                 }
-                MiniActionButton(title: "Sona Al", icon: "clock.arrow.circlepath") {
+                MiniActionButton(title: "Move later", icon: "clock.arrow.circlepath") {
                     vm.moveCurrentExerciseLater()
                 }
-                MiniActionButton(title: "Geç", icon: "forward.end", tint: CoachTheme.alertCoral) {
+                MiniActionButton(title: "Skip", icon: "forward.end", tint: CoachTheme.alertCoral) {
                     showSkipSheet = true
                 }
             }
 
-            // Weight stepper (spacious full width)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Ağırlık (kg)")
+                Text("Weight (kg)")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CoachTheme.inkMuted)
                 HStack(spacing: 8) {
@@ -407,9 +388,8 @@ struct ActiveDeckView: View {
                 }
             }
 
-            // Reps stepper
             VStack(alignment: .leading, spacing: 6) {
-                Text("Tekrar")
+                Text("Reps")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(CoachTheme.inkMuted)
                 HStack(spacing: 8) {
@@ -433,7 +413,6 @@ struct ActiveDeckView: View {
                 }
             }
 
-            // RIR selector (0..5+)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("RIR")
@@ -455,7 +434,7 @@ struct ActiveDeckView: View {
                         } label: {
                             Text(val == 5 ? "5+" : "\(val)")
                                 .font(.system(size: 15, weight: .bold).monospacedDigit())
-                                .foregroundStyle(rirTextColor(val: val, selected: selected))
+                                .foregroundStyle(selected ? CoachTheme.onVolt : CoachTheme.inkMuted)
                                 .frame(maxWidth: .infinity, minHeight: 42)
                                 .background(rirBackground(val: val, selected: selected))
                                 .overlay(
@@ -469,10 +448,9 @@ struct ActiveDeckView: View {
                 }
             }
 
-            // Program-default Rest stepper
             if hasMoreOpen {
                 HStack {
-                    Label("Dinlenme", systemImage: "timer")
+                    Label("Rest", systemImage: "timer")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(CoachTheme.inkMuted)
                     Spacer()
@@ -514,9 +492,8 @@ struct ActiveDeckView: View {
                 .clipShape(RoundedRectangle(cornerRadius: CoachTheme.controlRadius, style: .continuous))
             }
 
-            // Primary CTA
             CoachPrimaryButton(
-                title: hasMoreOpen ? "Seti Bitir (\(RestParser.formatRestBrief(ex.defaultRestSec)))" : "Son Seti Bitir",
+                title: hasMoreOpen ? "Complete Set (\(RestParser.formatRestBrief(ex.defaultRestSec)))" : "Final Set",
                 systemImage: hasMoreOpen ? "chevron.right" : "checkmark.circle.fill"
             ) {
                 commitWithExit(direction: -1, triggeredByButton: true) { vm.completeCurrentSet() }
@@ -539,18 +516,11 @@ struct ActiveDeckView: View {
         return Color.white.opacity(0.22)
     }
 
-    private func rirTextColor(val: Int, selected: Bool) -> Color {
-        guard selected else { return CoachTheme.inkMuted }
-        return CoachTheme.onVolt
-    }
-
-    // MARK: - Right Peek Card
-
     private var peekCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let ref = upcomingRef, let next = upcomingEx {
                 StatusChip(
-                    text: upcomingIsNewExercise ? "Sıradaki hareket" : "Sıradaki set",
+                    text: upcomingIsNewExercise ? "Next exercise" : "Next set",
                     tint: upcomingIsNewExercise ? CoachTheme.volt : CoachTheme.restCyan
                 )
                 Text(next.name)
@@ -566,11 +536,11 @@ struct ActiveDeckView: View {
                         .foregroundStyle(CoachTheme.ink)
                 }
             } else {
-                StatusChip(text: "Son adım", tint: CoachTheme.volt)
-                Text("Özet")
+                StatusChip(text: "Final step", tint: CoachTheme.volt)
+                Text("Summary")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(CoachTheme.ink)
-                Text("Kaydetmeye geç")
+                Text("Review and save")
                     .font(.system(size: 13))
                     .foregroundStyle(CoachTheme.inkMuted)
             }
@@ -586,8 +556,6 @@ struct ActiveDeckView: View {
         .clipShape(RoundedRectangle(cornerRadius: CoachTheme.cardRadius, style: .continuous))
     }
 
-    // MARK: - Bottom Deck Rail
-
     private var bottomDeckRail: some View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -602,7 +570,7 @@ struct ActiveDeckView: View {
                                 Text(ex.name)
                                     .lineLimit(1)
                                     .strikethrough(ex.skipped)
-                                Text(ex.skipped ? "geç" : "\(done)/\(ex.sets.count)")
+                                Text(ex.skipped ? "skip" : "\(done)/\(ex.sets.count)")
                                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                     .opacity(0.8)
                             }
@@ -623,7 +591,7 @@ struct ActiveDeckView: View {
                     Button {
                         showReorderSheet = true
                     } label: {
-                        Label("Sırala", systemImage: "list.number")
+                        Label("Order", systemImage: "list.number")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(CoachTheme.inkMuted)
                             .padding(.horizontal, 12)
@@ -648,7 +616,7 @@ struct ActiveDeckView: View {
                                     Button {
                                         editingSetIdx = idx
                                     } label: {
-                                        Text(s.skipped ? "S\(idx + 1) geç" : "S\(idx + 1): \(s.weightKg.isEmpty ? "0" : s.weightKg)×\(s.reps)")
+                                        Text(s.skipped ? "S\(idx + 1) skip" : "S\(idx + 1): \(s.weightKg.isEmpty ? "0" : s.weightKg)×\(s.reps)")
                                             .font(.system(size: 12, weight: .medium).monospacedDigit())
                                             .foregroundStyle(s.skipped ? CoachTheme.inkSubtle : CoachTheme.inkMuted)
                                             .padding(.horizontal, 10)
@@ -737,8 +705,6 @@ private struct MiniActionButton: View {
     }
 }
 
-// MARK: - Supporting Sheets
-
 private struct SwapExerciseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let exercise: ActiveExercise
@@ -757,7 +723,7 @@ private struct SwapExerciseSheet: View {
         NavigationStack {
             Form {
                 if !suggestions.isEmpty {
-                    Section("Önerilen alternatifler") {
+                    Section("Suggested alternatives") {
                         ForEach(suggestions, id: \.self) { alt in
                             Button(alt) {
                                 onSwap(alt, note)
@@ -769,10 +735,10 @@ private struct SwapExerciseSheet: View {
                     .listRowBackground(CoachTheme.surface)
                 }
 
-                Section("Özel hareket") {
-                    TextField("Hareket adı yaz", text: $customName)
-                    TextField("Neden (ör. alet dolu)", text: $note)
-                    Button("Bugün için kullan") {
+                Section("Custom exercise") {
+                    TextField("Exercise name", text: $customName)
+                    TextField("Reason (optional: bench busy)", text: $note)
+                    Button("Use for today") {
                         onSwap(customName, note)
                         dismiss()
                     }
@@ -783,11 +749,11 @@ private struct SwapExerciseSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(CoachTheme.canvas)
-            .navigationTitle("Alternatif Seç")
+            .navigationTitle("Swap Exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Kapat") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
             }
         }
@@ -813,7 +779,7 @@ private struct ReorderSheet: View {
                             .strikethrough(ex.skipped)
                         Spacer()
                         if ex.skipped {
-                            Button("Geri al") { vm.restoreSkippedExercise(at: idx) }
+                            Button("Restore") { vm.restoreSkippedExercise(at: idx) }
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(CoachTheme.restCyan)
                         } else {
@@ -832,11 +798,11 @@ private struct ReorderSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(CoachTheme.canvas)
-            .navigationTitle("Hareket Sırası")
+            .navigationTitle("Exercise Order")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Tamam") { dismiss() }
+                    Button("Done") { dismiss() }
                 }
             }
         }
@@ -849,7 +815,7 @@ private struct SkipExerciseSheet: View {
     let exerciseName: String
     let onSkip: (String) -> Void
 
-    private let reasons = ["Alet dolu", "Yorgunluk", "Rahatsızlık", "Zaman yetmedi"]
+    private let reasons = ["Busy", "Fatigue", "Discomfort", "Time"]
 
     var body: some View {
         NavigationStack {
@@ -862,7 +828,7 @@ private struct SkipExerciseSheet: View {
                         }
                         .foregroundStyle(CoachTheme.alertCoral)
                     }
-                    Button("Not olmadan geç") {
+                    Button("Skip without note") {
                         onSkip("")
                         dismiss()
                     }
@@ -872,11 +838,11 @@ private struct SkipExerciseSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(CoachTheme.canvas)
-            .navigationTitle("Hareketi Geç")
+            .navigationTitle("Skip Exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Vazgeç") { dismiss() }
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
@@ -898,9 +864,9 @@ private struct EditSetSheet: View {
         NavigationStack {
             Form {
                 Section("Set \(setNumber)") {
-                    TextField("Ağırlık (kg)", text: $weight)
+                    TextField("Weight (kg)", text: $weight)
                         .keyboardType(.decimalPad)
-                    TextField("Tekrar", text: $reps)
+                    TextField("Reps", text: $reps)
                         .keyboardType(.numberPad)
                     TextField("RIR", text: $rir)
                         .keyboardType(.numberPad)
@@ -909,14 +875,14 @@ private struct EditSetSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(CoachTheme.canvas)
-            .navigationTitle("Seti Düzenle")
+            .navigationTitle("Edit Set")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Vazgeç") { dismiss() }
+                    Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Kaydet") {
+                    Button("Save") {
                         onSave(weight, reps, rir)
                         dismiss()
                     }

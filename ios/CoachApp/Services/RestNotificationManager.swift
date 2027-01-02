@@ -18,8 +18,8 @@ enum RestNotificationManager {
         guard interval > 1 else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Dinlenme bitti"
-        content.body = "Sıradaki: \(exerciseName) (\(nextLabel))"
+        content.title = "Rest complete"
+        content.body = "Next: \(exerciseName) (\(nextLabel))"
         content.sound = .default
         content.interruptionLevel = .timeSensitive
 
@@ -36,6 +36,6 @@ enum RestNotificationManager {
         // Use ambient + mixWithOthers so background music (Spotify / Apple Music) never pauses.
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        AudioServicesPlaySystemSound(1057) // Crisp short tick/chime
+        AudioServicesPlaySystemSound(1057)
     }
 }

@@ -31,7 +31,7 @@ public struct WorkoutActivityAttributes: ActivityAttributes {
             if let upcoming, let nextEx {
                 nextLabel = "Set \(upcoming.setIdx + 1)/\(nextEx.sets.count)"
             } else {
-                nextLabel = "Özet"
+                nextLabel = "Summary"
             }
 
             return ContentState(
@@ -40,8 +40,8 @@ public struct WorkoutActivityAttributes: ActivityAttributes {
                 setNumber: draft.setIdx + 1,
                 totalSets: currentEx?.sets.count ?? 1,
                 weightText: currentSet?.weightKg.isEmpty == false ? "\(currentSet!.weightKg) kg" : "—",
-                repsText: currentSet?.reps.isEmpty == false ? "\(currentSet!.reps) tek" : "—",
-                nextExerciseName: nextEx?.name ?? "Bitiş",
+                repsText: currentSet?.reps.isEmpty == false ? "\(currentSet!.reps) reps" : "—",
+                nextExerciseName: nextEx?.name ?? "Finish",
                 nextSetLabel: nextLabel,
                 restStartedAt: draft.restStartedAt,
                 restEndAt: draft.restEndAt,

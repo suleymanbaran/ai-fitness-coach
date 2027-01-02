@@ -16,11 +16,14 @@
 		DA7AE02DF928E439BE531AEC /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFBB472DC8FE2F9793A7DAB /* LiveActivityManager.swift */; };
 		54BF9D3FE0A1C5E0CC440FAB /* WorkoutViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C483AB24DE1DC639F16F40AA /* WorkoutViewModel.swift */; };
 		07FE650ECE85EFA8A0C1BE40 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8191C15DC5ECB6E368492AE /* RootView.swift */; };
+		E8A77ED58AA0678A7011DBBB /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61DBCF2947825E7BF50CB689 /* TodayView.swift */; };
 		9FB96BA0A1B17A1FFC8F7F71 /* WorkoutsHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */; };
 		A10C68207843CA381A6964E1 /* ActiveDeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */; };
 		C29568AC8B3B78FA50796B3F /* RestCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CED0C0877F897BA8D5F735 /* RestCardView.swift */; };
 		8F5595BDA7712A96678F0EB3 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4737072DBE18FD47B87FD7A3 /* SummaryView.swift */; };
-		B85327AAA5613F425B858709 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */; };
+		897E757DFBEA50B5F87EFE33 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CA105545E8428131947D7E6 /* NutritionView.swift */; };
+		9DBFAE092E3D526957350134 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A02F4E9D3D84EFC1D28C9C1 /* CalendarView.swift */; };
+		47530612ECB7FA09C3045DB7 /* TrendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F73B4F99FFF3086CD9CF11F6 /* TrendsView.swift */; };
 		4327976D23C0B5F46C694BFA /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1817A9C175DF7472C2F02CA0 /* SettingsView.swift */; };
 		9C2D55537EE3424189E6501E /* CoachWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF49C3C04292BA0144DED132 /* CoachWidgetsBundle.swift */; };
 		935DCCB08E3BD395D9277F73 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5BBD9E4D3A8FF20781CCCB /* WorkoutLiveActivity.swift */; };
@@ -61,11 +64,14 @@
 		8CFBB472DC8FE2F9793A7DAB /* LiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveActivityManager.swift; path = CoachApp/Services/LiveActivityManager.swift; sourceTree = SOURCE_ROOT; };
 		C483AB24DE1DC639F16F40AA /* WorkoutViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutViewModel.swift; path = CoachApp/Services/WorkoutViewModel.swift; sourceTree = SOURCE_ROOT; };
 		D8191C15DC5ECB6E368492AE /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RootView.swift; path = CoachApp/Views/RootView.swift; sourceTree = SOURCE_ROOT; };
+		61DBCF2947825E7BF50CB689 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TodayView.swift; path = CoachApp/Views/TodayView.swift; sourceTree = SOURCE_ROOT; };
 		505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutsHomeView.swift; path = CoachApp/Views/WorkoutsHomeView.swift; sourceTree = SOURCE_ROOT; };
 		9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ActiveDeckView.swift; path = CoachApp/Views/ActiveDeckView.swift; sourceTree = SOURCE_ROOT; };
 		66CED0C0877F897BA8D5F735 /* RestCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RestCardView.swift; path = CoachApp/Views/RestCardView.swift; sourceTree = SOURCE_ROOT; };
 		4737072DBE18FD47B87FD7A3 /* SummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SummaryView.swift; path = CoachApp/Views/SummaryView.swift; sourceTree = SOURCE_ROOT; };
-		D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HistoryView.swift; path = CoachApp/Views/HistoryView.swift; sourceTree = SOURCE_ROOT; };
+		3CA105545E8428131947D7E6 /* NutritionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NutritionView.swift; path = CoachApp/Views/NutritionView.swift; sourceTree = SOURCE_ROOT; };
+		5A02F4E9D3D84EFC1D28C9C1 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CalendarView.swift; path = CoachApp/Views/CalendarView.swift; sourceTree = SOURCE_ROOT; };
+		F73B4F99FFF3086CD9CF11F6 /* TrendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TrendsView.swift; path = CoachApp/Views/TrendsView.swift; sourceTree = SOURCE_ROOT; };
 		1817A9C175DF7472C2F02CA0 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsView.swift; path = CoachApp/Views/SettingsView.swift; sourceTree = SOURCE_ROOT; };
 		CF49C3C04292BA0144DED132 /* CoachWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoachWidgetsBundle.swift; path = CoachWidgets/CoachWidgetsBundle.swift; sourceTree = SOURCE_ROOT; };
 		3C5BBD9E4D3A8FF20781CCCB /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkoutLiveActivity.swift; path = CoachWidgets/WorkoutLiveActivity.swift; sourceTree = SOURCE_ROOT; };
@@ -142,11 +148,14 @@
 			isa = PBXGroup;
 			children = (
 				D8191C15DC5ECB6E368492AE /* RootView.swift */,
+				61DBCF2947825E7BF50CB689 /* TodayView.swift */,
 				505D7EBA32A8FC252852A921 /* WorkoutsHomeView.swift */,
 				9F50C8F09F2B9D127482B4EA /* ActiveDeckView.swift */,
 				66CED0C0877F897BA8D5F735 /* RestCardView.swift */,
 				4737072DBE18FD47B87FD7A3 /* SummaryView.swift */,
-				D2E7B2BCA5DDA41F95466F8A /* HistoryView.swift */,
+				3CA105545E8428131947D7E6 /* NutritionView.swift */,
+				5A02F4E9D3D84EFC1D28C9C1 /* CalendarView.swift */,
+				F73B4F99FFF3086CD9CF11F6 /* TrendsView.swift */,
 				1817A9C175DF7472C2F02CA0 /* SettingsView.swift */,
 			);
 			name = Views;
@@ -227,9 +236,9 @@
 			};
 			buildConfigurationList = B0D3B7D22269663DD77FCD84 /* Build configuration list for PBXProject "CoachApp" */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = tr;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
-			knownRegions = (tr, en, Base);
+			knownRegions = (en, tr, Base);
 			mainGroup = ADCF10F76EBF2A74473E9DC4;
 			packageReferences = (
 				FD07011D21D3E9B000F6AAA4 /* XCLocalSwiftPackageReference "CoachCore" */,
@@ -260,11 +269,14 @@
 				DA7AE02DF928E439BE531AEC /* LiveActivityManager.swift in Sources */,
 				54BF9D3FE0A1C5E0CC440FAB /* WorkoutViewModel.swift in Sources */,
 				07FE650ECE85EFA8A0C1BE40 /* RootView.swift in Sources */,
+				E8A77ED58AA0678A7011DBBB /* TodayView.swift in Sources */,
 				9FB96BA0A1B17A1FFC8F7F71 /* WorkoutsHomeView.swift in Sources */,
 				A10C68207843CA381A6964E1 /* ActiveDeckView.swift in Sources */,
 				C29568AC8B3B78FA50796B3F /* RestCardView.swift in Sources */,
 				8F5595BDA7712A96678F0EB3 /* SummaryView.swift in Sources */,
-				B85327AAA5613F425B858709 /* HistoryView.swift in Sources */,
+				897E757DFBEA50B5F87EFE33 /* NutritionView.swift in Sources */,
+				9DBFAE092E3D526957350134 /* CalendarView.swift in Sources */,
+				47530612ECB7FA09C3045DB7 /* TrendsView.swift in Sources */,
 				4327976D23C0B5F46C694BFA /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

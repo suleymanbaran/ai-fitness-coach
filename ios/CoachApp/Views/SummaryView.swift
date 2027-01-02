@@ -18,19 +18,17 @@ struct SummaryView: View {
                     Text(draft.sessionName)
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(CoachTheme.ink)
-                    Text("\(durationMinutes) dk  \(draft.date)")
+                    Text("\(durationMinutes) min  \(draft.date)")
                         .font(.system(size: 14).monospacedDigit())
                         .foregroundStyle(CoachTheme.inkMuted)
                 }
 
-                // Core totals
                 HStack(spacing: CoachTheme.spaceMD) {
-                    MetricBox(label: "Set", value: "\(draft.doneSetsCount)/\(draft.totalSetsCount)")
-                    MetricBox(label: "Hacim", value: "\(Int(draft.totalVolumeKg)) kg")
-                    MetricBox(label: "Ort. RIR", value: draft.averageRir.map { String(format: "%.1f", $0) } ?? "—")
+                    MetricBox(label: "Sets", value: "\(draft.doneSetsCount)/\(draft.totalSetsCount)")
+                    MetricBox(label: "Volume", value: "\(Int(draft.totalVolumeKg)) kg")
+                    MetricBox(label: "Avg RIR", value: draft.averageRir.map { String(format: "%.1f", $0) } ?? "—")
                 }
 
-                // Exercise recap
                 VStack(alignment: .leading, spacing: CoachTheme.spaceSM) {
                     ForEach(Array(draft.exercises.enumerated()), id: \.offset) { _, ex in
                         let doneSets = ex.sets.filter(\.done)
@@ -45,11 +43,11 @@ struct SummaryView: View {
                                 }
                                 Spacer()
                                 if ex.skipped && doneSets.isEmpty {
-                                    Text("Geçildi")
+                                    Text("Skipped")
                                         .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(CoachTheme.inkSubtle)
                                 } else {
-                                    Text("\(doneSets.count) set")
+                                    Text("\(doneSets.count) sets")
                                         .font(.system(size: 13).monospacedDigit())
                                         .foregroundStyle(CoachTheme.inkMuted)
                                 }
@@ -78,12 +76,11 @@ struct SummaryView: View {
                     }
                 }
 
-                // Notes
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Not")
+                    Text("Notes")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(CoachTheme.inkMuted)
-                    TextField("Güçlü hissettim, sol omuz rahattı...", text: $notes, axis: .vertical)
+                    TextField("Felt strong, left shoulder tight...", text: $notes, axis: .vertical)
                         .lineLimit(2...4)
                         .padding(14)
                         .foregroundStyle(CoachTheme.ink)
@@ -104,7 +101,7 @@ struct SummaryView: View {
 
                 VStack(spacing: CoachTheme.spaceSM) {
                     CoachPrimaryButton(
-                        title: vm.isSaving ? "Kaydediliyor..." : (vm.isOnline ? "Antrenmanı Kaydet" : "Telefona Kaydet"),
+                        title: vm.isSaving ? "Saving..." : (vm.isOnline ? "Save Workout" : "Save Offline"),
                         systemImage: vm.isOnline ? "checkmark.circle.fill" : "internaldrive.fill",
                         disabled: vm.isSaving
                     ) {
@@ -115,7 +112,7 @@ struct SummaryView: View {
                         Button {
                             vm.backToDeck()
                         } label: {
-                            Text("Kartlara Dön")
+                            Text("Back to Deck")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(CoachTheme.ink)
                                 .frame(maxWidth: .infinity, minHeight: 46)
@@ -127,10 +124,10 @@ struct SummaryView: View {
                         Button {
                             showDiscardAlert = true
                         } label: {
-                            Text("Sil")
+                            Text("Discard")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(CoachTheme.alertCoral)
-                                .frame(minWidth: 88, minHeight: 46)
+                                .frame(minWidth: 96, minHeight: 46)
                                 .background(CoachTheme.alertCoral.opacity(0.12))
                                 .clipShape(RoundedRectangle(cornerRadius: CoachTheme.controlRadius, style: .continuous))
                         }
@@ -143,11 +140,11 @@ struct SummaryView: View {
         }
         .background(CoachTheme.canvas.ignoresSafeArea())
         .onAppear { notes = draft.notes }
-        .alert("Antrenmanı sil?", isPresented: $showDiscardAlert) {
-            Button("Vazgeç", role: .cancel) {}
-            Button("Sil", role: .destructive) { vm.discardWorkout() }
+        .alert("Discard workout?", isPresented: $showDiscardAlert) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard", role: .destructive) { vm.discardWorkout() }
         } message: {
-            Text("Bu oturum kaydedilmeden silinecek.")
+            Text("This session will be deleted without saving.")
         }
     }
 }

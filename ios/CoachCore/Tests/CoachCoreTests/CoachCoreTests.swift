@@ -166,6 +166,33 @@ struct CoachCoreTests {
         let r2 = await manager.flush(userId: "me", using: partialClient)
         #expect(r2.synced == 1)
         #expect(r2.remaining == 1)
-        #expect(store.loadPendingWorkouts(userId: "me").first?.lastError == "Sunucu hatası (422): Invalid set")
+        #expect(store.loadPendingWorkouts(userId: "me").first?.lastError == "Server error (422): Invalid set")
+    }
+
+    @Test("DayMetrics, nutrition ProgramPayload, and CalendarHelper decode accurately")
+    func biometricsNutritionAndCalendarHelpers() throws {
+        let day = DayMetrics(date: "2027-01-02", hrvMs: 62.4, sleepMinutes: 450, restingHrBpm: 54, steps: 9200, activeKcal: 600, totalKcal: 2800)
+        #expect(day.adjustedTotalBurn == 2520)
+        #expect(day.sleepHours == 7.5)
+
+        let nutJSON = #"{"target_kcal":2400,"protein_g":165,"carbs_g":260,"fat_g":75,"fiber_g":32}"#.data(using: .utf8)!
+        let payload = try JSONDecoder().decode(ProgramPayload.self, from: nutJSON)
+        let targets = NutritionTargets.from(program: Program(id: 1, kind: "nutrition", status: "active", version: 1, name: "Maint", summary: "", payload: payload))
+        #expect(targets.kcal == 2400)
+        #expect(targets.proteinG == 165)
+        #expect(targets.fiberG == 32)
+
+        let trDate = CalendarHelper.parsePlanDate("Salı, 17 Kasım — 1. gün")
+        #expect(trDate?.month == 11 && trDate?.day == 17)
+        let enDate = CalendarHelper.parsePlanDate("Thu Jan 02 — Push")
+        #expect(enDate?.month == 1 && enDate?.day == 2)
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("coach-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = SharedStore(rootURL: tempDir)
+        store.saveDayMetrics([day], userId: "me")
+        store.saveMeals([Meal(id: 1, date: "2027-01-02", meal: "breakfast", description: "Oats", kcal: 420)], userId: "me", date: "2027-01-02")
+        #expect(store.loadDayMetrics(userId: "me").first?.steps == 9200)
+        #expect(store.loadMeals(userId: "me", date: "2027-01-02").first?.description == "Oats")
     }
 }

@@ -3,11 +3,11 @@ import CoachCore
 import Foundation
 
 struct AdjustRestIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Dinlenme Süresini Ayarla"
-    static var description = IntentDescription("Kilit ekranındaki dinlenme sayacını uzatır veya kısaltır.")
+    static var title: LocalizedStringResource = "Adjust Rest"
+    static var description = IntentDescription("Extends or shortens the rest timer from the Lock Screen.")
     static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Saniye farkı")
+    @Parameter(title: "Delta seconds")
     var deltaSeconds: Int
 
     init() {

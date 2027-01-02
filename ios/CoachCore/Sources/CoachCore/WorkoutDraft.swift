@@ -212,7 +212,7 @@ public struct LaunchSpec: Equatable, Sendable {
     public static func from(session: TodaySession) -> LaunchSpec? {
         guard let list = session.exercises, !list.isEmpty else { return nil }
         return LaunchSpec(
-            sessionName: session.sessionName ?? "Günün Antrenmanı",
+            sessionName: session.sessionName ?? "Today's Session",
             exercises: list.map {
                 LaunchExerciseSpec(
                     name: $0.name,

@@ -3,14 +3,15 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(WorkoutViewModel.self) private var vm
+    @Environment(\.dismiss) private var dismiss
     @State private var baseURL = ""
     @State private var token = ""
     @State private var message: String?
 
     var body: some View {
         Form {
-            Section("Sunucu bağlantısı") {
-                TextField("https://senin-domainin.com", text: $baseURL)
+            Section("Server connection") {
+                TextField("https://your-domain.com", text: $baseURL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -20,10 +21,10 @@ struct SettingsView: View {
                 Button {
                     Task {
                         let ok = await vm.saveConfigAndConnect(baseURL: baseURL, token: token)
-                        message = ok ? "Bağlantı güncellendi ve veriler eşitlendi." : vm.errorMessage
+                        message = ok ? "Connected and synced." : vm.errorMessage
                     }
                 } label: {
-                    Text(vm.isRefreshing ? "Kontrol ediliyor..." : "Kaydet ve Bağlan")
+                    Text(vm.isRefreshing ? "Checking..." : "Save & Connect")
                         .foregroundStyle(CoachTheme.volt)
                 }
                 .disabled(vm.isRefreshing)
@@ -36,8 +37,8 @@ struct SettingsView: View {
             .listRowBackground(CoachTheme.surface)
 
             if vm.users.count > 1 {
-                Section("Profil") {
-                    Picker("Aktif profil", selection: Binding(
+                Section("Profile") {
+                    Picker("Active profile", selection: Binding(
                         get: { vm.activeUserId },
                         set: { vm.selectUser($0) }
                     )) {
@@ -49,25 +50,30 @@ struct SettingsView: View {
                 .listRowBackground(CoachTheme.surface)
             }
 
-            Section("Durum") {
-                LabeledContent("İnternet", value: vm.isOnline ? "Bağlı" : "Çevrimdışı")
-                LabeledContent("Canlı Etkinlik (Kilit Ekranı)", value: vm.liveActivitiesEnabled ? "Açık" : "Kapalı")
-                LabeledContent("Önbellekteki şablon", value: "\(vm.templates.count)")
-                LabeledContent("Bekleyen antrenman", value: "\(vm.pendingWorkouts.count)")
-                Button("Verileri şimdi yenile") {
+            Section("Status") {
+                LabeledContent("Internet", value: vm.isOnline ? "Online" : "Offline")
+                LabeledContent("Live Activity", value: vm.liveActivitiesEnabled ? "Enabled" : "Disabled")
+                LabeledContent("Cached templates", value: "\(vm.templates.count)")
+                LabeledContent("Pending workouts", value: "\(vm.pendingWorkouts.count)")
+                Button("Sync all data") {
                     Task { await vm.refreshAll() }
                 }
                 .foregroundStyle(CoachTheme.restCyan)
+                Button("Sync wearables (Fitbit)") {
+                    Task { await vm.syncWearables() }
+                }
+                .foregroundStyle(CoachTheme.volt)
+                .disabled(!vm.isOnline || vm.isSyncingWearables)
             }
             .listRowBackground(CoachTheme.surface)
 
-            Section("Antrenman") {
-                Toggle("Ekranı açık tut", isOn: Binding(
+            Section("Workout") {
+                Toggle("Keep screen awake", isOn: Binding(
                     get: { vm.keepScreenAwake },
                     set: { _ in vm.toggleKeepAwake() }
                 ))
                 .tint(CoachTheme.volt)
-                Toggle("Dinlenme bitiş sesi", isOn: Binding(
+                Toggle("Rest timer chime", isOn: Binding(
                     get: { !vm.muted },
                     set: { _ in vm.toggleMute() }
                 ))
@@ -77,8 +83,14 @@ struct SettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(CoachTheme.canvas.ignoresSafeArea())
-        .navigationTitle("Ayarlar")
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
         .onAppear {
             baseURL = vm.config.baseURL
             token = vm.config.token

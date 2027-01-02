@@ -185,4 +185,70 @@ public final class SharedStore: @unchecked Sendable {
         }
         saveHistories(existing, userId: userId)
     }
+
+    // MARK: - Dashboard Read Caches (Biometrics, Nutrition, Cardio, Measurements)
+
+    public func loadUserProfile(userId: String) -> UserProfile? {
+        read(UserProfile.self, from: "cache_profile_\(safeKey(userId)).json")
+    }
+
+    public func saveUserProfile(_ profile: UserProfile?, userId: String) {
+        write(profile, to: "cache_profile_\(safeKey(userId)).json")
+    }
+
+    public func loadDayMetrics(userId: String) -> [DayMetrics] {
+        read([DayMetrics].self, from: "cache_days_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveDayMetrics(_ days: [DayMetrics], userId: String) {
+        write(days, to: "cache_days_\(safeKey(userId)).json")
+    }
+
+    public func loadIntake(userId: String) -> [DayIntake] {
+        read([DayIntake].self, from: "cache_intake_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveIntake(_ intake: [DayIntake], userId: String) {
+        write(intake, to: "cache_intake_\(safeKey(userId)).json")
+    }
+
+    public func loadMeals(userId: String, date: String) -> [Meal] {
+        read([Meal].self, from: "cache_meals_\(safeKey(userId))_\(safeKey(date)).json") ?? []
+    }
+
+    public func saveMeals(_ meals: [Meal], userId: String, date: String) {
+        write(meals, to: "cache_meals_\(safeKey(userId))_\(safeKey(date)).json")
+    }
+
+    public func loadMealTemplates(userId: String) -> [MealTemplate] {
+        read([MealTemplate].self, from: "cache_meal_templates_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveMealTemplates(_ templates: [MealTemplate], userId: String) {
+        write(templates, to: "cache_meal_templates_\(safeKey(userId)).json")
+    }
+
+    public func loadRuns(userId: String) -> [RunOut] {
+        read([RunOut].self, from: "cache_runs_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveRuns(_ runs: [RunOut], userId: String) {
+        write(runs, to: "cache_runs_\(safeKey(userId)).json")
+    }
+
+    public func loadMeasurements(userId: String) -> [MeasurementOut] {
+        read([MeasurementOut].self, from: "cache_measurements_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveMeasurements(_ items: [MeasurementOut], userId: String) {
+        write(items, to: "cache_measurements_\(safeKey(userId)).json")
+    }
+
+    public func loadIntegrations(userId: String) -> [IntegrationStatus] {
+        read([IntegrationStatus].self, from: "cache_integrations_\(safeKey(userId)).json") ?? []
+    }
+
+    public func saveIntegrations(_ items: [IntegrationStatus], userId: String) {
+        write(items, to: "cache_integrations_\(safeKey(userId)).json")
+    }
 }

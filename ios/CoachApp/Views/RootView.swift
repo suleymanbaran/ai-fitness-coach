@@ -3,22 +3,25 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(WorkoutViewModel.self) private var vm
-    @State private var selectedTab: Tab = .workout
-
-    enum Tab: Hashable {
-        case workout
-        case history
-        case settings
-    }
 
     var body: some View {
+        @Bindable var bindableVM = vm
+
         if !vm.config.isConfigured {
             SetupView()
         } else {
             VStack(spacing: 0) {
                 SyncStatusBar()
 
-                TabView(selection: $selectedTab) {
+                TabView(selection: $bindableVM.selectedTab) {
+                    NavigationStack {
+                        TodayView()
+                    }
+                    .tabItem {
+                        Label("Today", systemImage: "sun.max.fill")
+                    }
+                    .tag(AppTab.today)
+
                     NavigationStack {
                         if let draft = vm.draft {
                             ActiveSessionContainer(draft: draft)
@@ -27,29 +30,43 @@ struct RootView: View {
                         }
                     }
                     .tabItem {
-                        Label("Antrenman", systemImage: "dumbbell.fill")
+                        Label("Workouts", systemImage: "dumbbell.fill")
                     }
-                    .tag(Tab.workout)
+                    .tag(AppTab.workouts)
 
                     NavigationStack {
-                        HistoryView()
+                        NutritionView()
                     }
                     .tabItem {
-                        Label("Geçmiş", systemImage: "chart.bar.fill")
+                        Label("Nutrition", systemImage: "fork.knife")
                     }
-                    .tag(Tab.history)
+                    .tag(AppTab.nutrition)
 
                     NavigationStack {
-                        SettingsView()
+                        CalendarView()
                     }
                     .tabItem {
-                        Label("Ayarlar", systemImage: "slider.horizontal.3")
+                        Label("Calendar", systemImage: "calendar")
                     }
-                    .tag(Tab.settings)
+                    .tag(AppTab.calendar)
+
+                    NavigationStack {
+                        TrendsView()
+                    }
+                    .tabItem {
+                        Label("Trends", systemImage: "chart.xyaxis.line")
+                    }
+                    .tag(AppTab.trends)
                 }
                 .tint(CoachTheme.volt)
             }
             .background(CoachTheme.canvas.ignoresSafeArea())
+            .sheet(isPresented: $bindableVM.showSettings) {
+                NavigationStack {
+                    SettingsView()
+                }
+                .preferredColorScheme(.dark)
+            }
         }
     }
 }
@@ -70,7 +87,7 @@ private struct SyncStatusBar: View {
                     Button {
                         Task { await vm.syncPending() }
                     } label: {
-                        Text(vm.isSyncing ? "Eşitleniyor" : "Şimdi Eşitle")
+                        Text(vm.isSyncing ? "Syncing" : "Sync now")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(CoachTheme.ink)
                             .padding(.horizontal, 10)
@@ -94,10 +111,10 @@ private struct SyncStatusBar: View {
     private var statusText: String {
         if !vm.isOnline {
             return vm.pendingWorkouts.isEmpty
-                ? "Çevrimdışı mod — kayıtlar telefonda saklanır"
-                : "Çevrimdışı · \(vm.pendingWorkouts.count) kayıt bekliyor"
+                ? "Offline mode — workouts save locally"
+                : "Offline · \(vm.pendingWorkouts.count) pending sync"
         }
-        return "\(vm.pendingWorkouts.count) antrenman eşitleme bekliyor"
+        return "\(vm.pendingWorkouts.count) workout\(vm.pendingWorkouts.count > 1 ? "s" : "") pending sync"
     }
 }
 
@@ -113,7 +130,7 @@ private struct SetupView: View {
                     Text("Coach")
                         .font(.system(size: 36, weight: .bold))
                         .foregroundStyle(CoachTheme.ink)
-                    Text("Mevcut AWS sunucuna bağlan. Program ve eski kilolar telefona iner; -2 katta internetsiz çalışır.")
+                    Text("Connect to your server to sync Fitbit metrics, nutrition, calendar, and offline workout logging.")
                         .font(.system(size: 15))
                         .foregroundStyle(CoachTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -122,10 +139,10 @@ private struct SetupView: View {
 
                 VStack(alignment: .leading, spacing: CoachTheme.spaceLG) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Sunucu adresi")
+                        Text("Server URL")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(CoachTheme.inkMuted)
-                        TextField("https://senin-domainin.com", text: $baseURL)
+                        TextField("https://your-domain.com", text: $baseURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
@@ -141,10 +158,10 @@ private struct SetupView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Erişim token'ı")
+                        Text("Access token")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(CoachTheme.inkMuted)
-                        SecureField("TELEGRAM_API_TOKEN değeri", text: $token)
+                        SecureField("TELEGRAM_API_TOKEN", text: $token)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .padding(.horizontal, 14)
@@ -156,7 +173,7 @@ private struct SetupView: View {
                                     .strokeBorder(CoachTheme.hairlineStrong, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: CoachTheme.controlRadius, style: .continuous))
-                        Text("Web giriş ekranında kullandığın aynı token.")
+                        Text("Same token used to sign in on the web dashboard.")
                             .font(.system(size: 12))
                             .foregroundStyle(CoachTheme.inkSubtle)
                     }
@@ -168,7 +185,7 @@ private struct SetupView: View {
                     }
 
                     CoachPrimaryButton(
-                        title: vm.isRefreshing ? "Bağlanıyor..." : "Bağlan ve Başla",
+                        title: vm.isRefreshing ? "Connecting..." : "Connect",
                         systemImage: "arrow.right",
                         disabled: vm.isRefreshing || baseURL.count < 9 || token.trimmingCharacters(in: .whitespaces).isEmpty
                     ) {
@@ -193,7 +210,6 @@ private struct SetupView: View {
 }
 
 private struct ActiveSessionContainer: View {
-    @Environment(WorkoutViewModel.self) private var vm
     let draft: ActiveWorkoutDraft
 
     var body: some View {
